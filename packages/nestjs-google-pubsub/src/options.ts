@@ -37,6 +37,13 @@ export interface SchemaRegistryOptions {
    * plain JSON instead. It does not loosen anything else: a missing reader type, a definition that
    * is not valid Avro, a writer the reader cannot resolve, and incoherent schema metadata all stay
    * fatal, because there the schema is known and the message still cannot be read correctly.
+   *
+   * The fallback applies to JSON-encoded topics only. A BINARY body is Avro binary, which plain
+   * JSON cannot read, so there the failure still takes `validation.onSchemaUnavailable`.
+   *
+   * What a fallback hands the handler is the Avro-JSON wire form, not the reader's shape: a
+   * nullable union arrives as `{"string": "v"}` rather than `"v"`, and `bytes`, `fixed` and `long`
+   * fields are not converted. A handler on a schema with such fields has to tolerate both forms.
    */
   strict?: boolean;
   /** Default 1 hour. */
@@ -220,12 +227,14 @@ export interface SubscriberOptionsLike {
  * Ack deadlines are `Duration` objects in the SDK, not raw milliseconds, for the same reason.
  */
 export function toSubscriberOptions(options: WerkenTransportOptions): SubscriberOptionsLike {
-  const flow = { ...DEFAULT_FLOW_CONTROL, ...options.flowControl };
+  // Field by field with `??`, not a spread: a spread copies an explicit `undefined` over the
+  // default, and the SDK then substitutes its own — the very failure described above.
+  const flow = options.flowControl;
   return {
     flowControl: {
-      maxMessages: flow.maxOutstandingMessages,
-      maxBytes: flow.maxOutstandingBytes,
-      allowExcessMessages: flow.allowExcessMessages,
+      maxMessages: flow?.maxOutstandingMessages ?? DEFAULT_FLOW_CONTROL.maxOutstandingMessages,
+      maxBytes: flow?.maxOutstandingBytes ?? DEFAULT_FLOW_CONTROL.maxOutstandingBytes,
+      allowExcessMessages: flow?.allowExcessMessages ?? DEFAULT_FLOW_CONTROL.allowExcessMessages,
     },
     streamingOptions: { maxStreams: options.streaming?.maxStreams ?? DEFAULT_MAX_STREAMS },
     minAckDeadlineMs: options.ackDeadline?.initialMs ?? DEFAULT_ACK_DEADLINE_MS,
@@ -234,7 +243,8 @@ export function toSubscriberOptions(options: WerkenTransportOptions): Subscriber
 }
 
 /**
- * Validates every numeric option once, at startup, naming the exact path that is wrong.
+ * Validates every numeric option and rejection policy once, at startup, naming the exact path that
+ * is wrong.
  *
  * Left unchecked these surface much later and much less legibly: a NaN flow-control limit that the
  * SDK quietly replaces with its own default, a negative ack deadline, a zero TTL that makes the
@@ -249,10 +259,34 @@ export function assertValidOptions(options: WerkenTransportOptions): void {
   positive("ackDeadline.initialMs", options.ackDeadline?.initialMs);
   positive("ackDeadline.maxExtensionMs", options.ackDeadline?.maxExtensionMs);
   positive("shutdownDrainTimeoutMs", options.shutdownDrainTimeoutMs);
-  positive("idempotency.ttlMs", options.idempotency?.ttlMs);
+  // An integer, not just positive: the SQL store binds it as `$4::bigint`, which rejects a
+  // fraction — and a failed record is acked anyway, so the store would be silently disabled.
+  positiveInteger("idempotency.ttlMs", options.idempotency?.ttlMs);
   positive("schemaRegistry.cacheTtlMs", options.schemaRegistry?.cacheTtlMs);
   positiveInteger("schemaRegistry.maxCachedRevisions", options.schemaRegistry?.maxCachedRevisions);
+
+  // Policies usually arrive from env vars or JSON, where the union type is not enforced, and the
+  // pipeline treats anything that is not "ack" or "nack" as "dead-letter".
+  const policies: Array<[string, RejectionPolicy | undefined]> = [
+    ["onUnhandledPattern", options.onUnhandledPattern],
+    ["validation.onInvalidEnvelope", options.validation?.onInvalidEnvelope],
+    ["validation.onDecodeFailure", options.validation?.onDecodeFailure],
+    ["validation.onSchemaUnavailable", options.validation?.onSchemaUnavailable],
+  ];
+  for (const [path, policy] of policies) {
+    if (policy === undefined) continue;
+    if (!REJECTION_POLICIES.includes(policy)) {
+      throw new Error(`werken: ${path} must be one of ${REJECTION_POLICIES.join(", ")}, got ${JSON.stringify(policy)}`);
+    }
+    // Only an explicit choice is refused. The defaults nack without a topic by documented design;
+    // asking for dead-letter by name and giving it nowhere to go can only ever nack forever.
+    if (policy === "dead-letter" && options.deadLetterTopic === undefined) {
+      throw new Error(`werken: ${path} is "dead-letter" but no deadLetterTopic is configured`);
+    }
+  }
 }
+
+const REJECTION_POLICIES: readonly RejectionPolicy[] = ["dead-letter", "nack", "ack"];
 
 function positive(path: string, value: number | undefined): void {
   if (value === undefined) return;
@@ -263,7 +297,9 @@ function positive(path: string, value: number | undefined): void {
 
 function positiveInteger(path: string, value: number | undefined): void {
   if (value === undefined) return;
-  if (!Number.isInteger(value) || value <= 0) {
+  // Safe integers only: above 2^53 a count is meaningless, and String() switches to exponent form
+  // at 1e21, which nothing downstream can parse as an integer.
+  if (!Number.isSafeInteger(value) || value <= 0) {
     throw new Error(`werken: ${path} must be a positive integer, got ${JSON.stringify(value)}`);
   }
 }

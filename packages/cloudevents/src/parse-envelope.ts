@@ -14,9 +14,16 @@ const REQUIRED = ["ce-specversion", "ce-id", "ce-source", "ce-type"] as const;
  */
 const RFC_3339 = /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:\d{2})$/;
 
-/** Days in `month` (1-based) of `year`, accounting for leap years. */
+/**
+ * Days in `month` (1-based) of `year`, accounting for leap years.
+ *
+ * setUTCFullYear rather than Date.UTC: Date.UTC maps years 0-99 to 1900-1999, which would judge
+ * year 0000 (a leap year) by 1900's calendar (not one).
+ */
 function daysInMonth(year: number, month: number): number {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const date = new Date(0);
+  date.setUTCFullYear(year, month, 0);
+  return date.getUTCDate();
 }
 
 function requireAttribute(attributes: PubSubAttributes, key: string): string {
@@ -55,8 +62,8 @@ function optionalTimestamp(attributes: PubSubAttributes, key: string): Date | un
 
   // Hour 24 needs the same treatment for the same reason: RFC 3339 forbids it, and Date accepts it
   // by rolling to the following midnight — so "…T24:00:00Z" would enter the envelope as the next
-  // day. Minute and second 60 are rejected by the Date guard below rather than here, but checking
-  // all three together is what makes the range explicit rather than incidental.
+  // day. Minute and second 60 would also fail the Date guard below, but checking all three here is
+  // what makes the range explicit rather than incidental.
   const hour = Number(match[4]);
   const minute = Number(match[5]);
   const second = Number(match[6]);
@@ -83,12 +90,18 @@ function optionalTimestamp(attributes: PubSubAttributes, key: string): Date | un
  * Every `ce-` attribute the envelope has no named field for, preserved verbatim on `extensions`. A
  * bare `ce-` names nothing and is skipped.
  *
- * Defined rather than assigned: assigning `extensions["__proto__"]` hits the prototype setter, which
- * discards a string value, so `ce-__proto__` would vanish. An ordinary object is kept, rather than a
- * null-prototype one, so consumers can still call its methods.
+ * A null-prototype object, because the names are the producer's. On an ordinary object an extension
+ * called `hasOwnProperty` or `toString` would shadow the inherited method, and a consumer calling it
+ * would throw a TypeError the pipeline treats as transient — a redelivery loop from one attribute.
+ * With nothing inherited there is nothing to shadow, and every name is still kept. Use
+ * `Object.hasOwn(extensions, name)` or `name in extensions`, or spread it into an ordinary object.
+ *
+ * Defined rather than assigned, so the guarantee does not hang on the prototype alone: assigning
+ * `extensions["__proto__"]` on an object that had one would hit the prototype setter and discard the
+ * value.
  */
 function extensionsFrom(attributes: PubSubAttributes): Record<string, string> {
-  const extensions: Record<string, string> = {};
+  const extensions = Object.create(null) as Record<string, string>;
   for (const [key, value] of Object.entries(attributes)) {
     if (!key.startsWith(CE_PREFIX)) continue;
     const name = key.slice(CE_PREFIX.length);

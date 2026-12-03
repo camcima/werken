@@ -38,7 +38,13 @@ export interface PublishRequest<T> {
 }
 
 export interface PublishOptions {
-  /** Bypasses the topic resolver. */
+  /**
+   * Bypasses the topic resolver.
+   *
+   * Destinations must come from a bounded set. The publisher keeps one SDK Topic — with its own
+   * batch queue and, under ordering, per-key queues — for every distinct name it has published to,
+   * for its whole lifetime, so a name derived per request or per tenant grows memory without limit.
+   */
   topic?: string;
 }
 
@@ -178,6 +184,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
   // One Topic per destination, kept for the publisher's lifetime. Each `client.topic()` call
   // returns a Topic with its own publisher and batch queue, so building one per message means the
   // SDK's batching never engages and every publish pays the full per-message overhead.
+  //
+  // Unbounded by design, which is why PublishOptions.topic says destinations must be a bounded set.
+  // Evicting is not free here: dropping a Topic that still holds a suspended ordering key would
+  // strand that key, so an LRU would need to know which Topics are idle first.
   const topics = new Map<string, TopicLike>();
   function topicFor(name: string): TopicLike {
     let topic = topics.get(name);

@@ -28,8 +28,8 @@ describe("calendar validity", () => {
     );
   });
 
-  // Calendar validation covers the date half; these reach the Date-parse guard instead, since the
-  // regex admits any two digits for the time components.
+  // Calendar validation covers the date half; these are caught by the explicit time-of-day range
+  // check, since the regex admits any two digits for the time components.
   test.each(["2026-08-02T25:00:00Z", "2026-08-02T12:61:00Z"])("rejects out-of-range time %s", (value) => {
     expect(() => parseEnvelope({ ...required, "ce-time": value })).toThrow(
       expect.objectContaining({ code: "invalid-attribute", attribute: "ce-time" }),
@@ -41,6 +41,13 @@ describe("calendar validity", () => {
     expect(envelope.time).toEqual(new Date("2028-02-29T12:00:00Z"));
   });
 
+  // Date.UTC maps years 0-99 to 1900-1999, so year 0 was judged by 1900's calendar — and 1900 is
+  // not a leap year while year 0 (divisible by 400) is.
+  test("accepts 29 February in year 0000, a proleptic Gregorian leap year", () => {
+    const envelope = parseEnvelope({ ...required, "ce-time": "0000-02-29T00:00:00Z" });
+    expect(envelope.time).toEqual(new Date("0000-02-29T00:00:00Z"));
+  });
+
   test("accepts a non-UTC offset without shifting the instant", () => {
     const envelope = parseEnvelope({ ...required, "ce-time": "2026-08-02T12:00:00-04:00" });
     expect(envelope.time).toEqual(new Date("2026-08-02T16:00:00Z"));
@@ -48,7 +55,7 @@ describe("calendar validity", () => {
 });
 
 /**
- * The Date-parse guard catches minute 60 and second 60, but not hour 24: JS accepts it and rolls
+ * Date parsing would refuse minute 60 and second 60 on its own, but not hour 24: JS accepts it and rolls
  * to the following midnight, so "2026-08-02T24:00:00Z" arrives as the 3rd. That is the same silent
  * day-rolling the calendar check above exists to refuse, and RFC 3339 forbids hour 24 outright.
  */

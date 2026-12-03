@@ -334,6 +334,69 @@ describe("numeric option validation", () => {
     expect(await listenTo({ flowControl: { maxOutstandingMessages: 2.5 } })).toContain("maxOutstandingMessages");
   });
 
+  // The TTL is bound into SQL as `$4::bigint`, which accepts an integer literal only. A fraction,
+  // or anything String() renders in exponent form, fails every tryRecord — and the pipeline acks
+  // after a failed record, so de-duplication would be silently off rather than visibly broken.
+  test.each([[1000.5], [1e21]])("rejects an idempotency.ttlMs of %s that the SQL store cannot bind", async (ttlMs) => {
+    expect(await listenTo({ idempotency: { consumer: "c", ttlMs } })).toContain("idempotency.ttlMs");
+  });
+});
+
+/**
+ * Rejection policies are a closed set, but they often arrive from env vars or JSON config where the
+ * union type is not enforced. An unknown value used to fall through to dead-letter semantics, so a
+ * typo like "acknowledge" quietly dead-lettered (or, with no topic, nacked forever) every message
+ * it was meant to drop.
+ */
+describe("rejection policy validation", () => {
+  const listenTo = async (options: Record<string, unknown>) => {
+    const { client } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+      deadLetterTopic: "dl",
+      ...options,
+    } as never);
+    return String(await listen(transport));
+  };
+
+  test.each([
+    ["onUnhandledPattern", { onUnhandledPattern: "acknowledge" }],
+    ["validation.onInvalidEnvelope", { validation: { onInvalidEnvelope: "ACK" } }],
+    ["validation.onDecodeFailure", { validation: { onDecodeFailure: "nak" } }],
+    ["validation.onSchemaUnavailable", { validation: { onSchemaUnavailable: "deadletter" } }],
+  ])("rejects an unknown %s, naming it", async (path, options) => {
+    expect(await listenTo(options)).toContain(path);
+  });
+
+  test.each([["ack"], ["nack"], ["dead-letter"]])("accepts %s", async (policy) => {
+    expect(
+      await listenTo({
+        onUnhandledPattern: policy,
+        validation: { onInvalidEnvelope: policy, onDecodeFailure: policy, onSchemaUnavailable: policy },
+      }),
+    ).toBe("undefined");
+  });
+
+  // Asking for dead-letter explicitly and supplying nowhere to send it is a contradiction the
+  // pipeline can only answer by nacking forever. The defaults are deliberately left alone: without a
+  // topic they nack by documented design, and refusing them would break every topic-less consumer.
+  test.each([
+    ["onUnhandledPattern", { onUnhandledPattern: "dead-letter" }],
+    ["validation.onInvalidEnvelope", { validation: { onInvalidEnvelope: "dead-letter" } }],
+    ["validation.onDecodeFailure", { validation: { onDecodeFailure: "dead-letter" } }],
+    ["validation.onSchemaUnavailable", { validation: { onSchemaUnavailable: "dead-letter" } }],
+  ])("rejects an explicit dead-letter %s with no deadLetterTopic", async (path, options) => {
+    const error = await listenTo({ deadLetterTopic: undefined, ...options });
+    expect(error).toContain(path);
+    expect(error).toContain("deadLetterTopic");
+  });
+
+  test("still starts with the default policies and no deadLetterTopic", async () => {
+    expect(await listenTo({ deadLetterTopic: undefined })).toBe("undefined");
+  });
+
   test("accepts the defaults", async () => {
     const { client } = fakeClient();
     const transport = new WerkenPubSubTransport({

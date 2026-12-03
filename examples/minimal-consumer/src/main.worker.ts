@@ -9,9 +9,11 @@ import { WorkerModule } from "./worker.module.js";
  */
 async function bootstrap() {
   const transport = new WerkenPubSubTransport({
-    projectId: process.env.GCP_PROJECT_ID!,
-    subscription: process.env.PUBSUB_SUBSCRIPTION!,
-    deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
+    projectId: requireEnv("GCP_PROJECT_ID"),
+    subscription: requireEnv("PUBSUB_SUBSCRIPTION"),
+    // Required, not optional: the handler's TerminalEventError depends on it. Without a topic every
+    // terminal message nacks and redelivers until retention expires.
+    deadLetterTopic: requireEnv("PUBSUB_DEAD_LETTER_TOPIC"),
 
     flowControl: { maxOutstandingMessages: 50, maxOutstandingBytes: 20 * 1024 * 1024 },
 
@@ -34,6 +36,12 @@ async function bootstrap() {
   app.enableShutdownHooks();
 
   await app.listen();
+}
+
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === "") throw new Error(`${name} is required`);
+  return value;
 }
 
 void bootstrap();

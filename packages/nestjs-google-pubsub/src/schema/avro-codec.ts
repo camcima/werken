@@ -28,8 +28,8 @@ export interface AvroCodecOptions {
   readerTypeFor: (schemaName: string) => avro.Type | undefined;
   /**
    * Fail closed when the writer schema cannot be *fetched*. Default true. `false` falls back to
-   * plain JSON for that failure alone — every other resolution failure stays fatal. See
-   * `SchemaRegistryOptions.strict`.
+   * plain JSON for that failure alone, and only on a JSON-encoded topic — every other resolution
+   * failure stays fatal. See `SchemaRegistryOptions.strict`.
    */
   strict?: boolean;
   maxCachedRevisions?: number;
@@ -81,7 +81,12 @@ export class AvroCodec {
       // still cannot read the message correctly — falling back there would hand the handler raw
       // Avro-JSON shapes, or silently mis-read any field the writer changed. Those stay fatal
       // whatever `strict` says, because they are correctness failures, not availability ones.
-      if (this.strict || !(error instanceof WriterSchemaUnavailableError)) {
+      //
+      // The fallback is also JSON-only. A BINARY body is Avro binary, which plain JSON can never
+      // read, so falling back there would only replace this marked availability failure with an
+      // unmarked parse failure — and the pipeline would dead-letter a perfectly decodable message
+      // under onDecodeFailure instead of nacking it under onSchemaUnavailable.
+      if (this.strict || schema.encoding !== "JSON" || !(error instanceof WriterSchemaUnavailableError)) {
         // Name the cause: "could not resolve" alone does not distinguish a client without schema
         // support from a schema with no definition from a Schema Service outage, and those need
         // different responses.

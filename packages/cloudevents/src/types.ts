@@ -23,6 +23,12 @@ export interface CloudEventEnvelope {
   readonly tracestate?: string;
   /** Extension attribute: when the platform learned about the event, as opposed to when it happened. */
   readonly ingestiontime?: Date;
-  /** Unknown `ce-*` attributes, prefix stripped. Never dropped. */
+  /**
+   * Unknown `ce-*` attributes, prefix stripped. Never dropped.
+   *
+   * From `parseEnvelope`, a null-prototype object: the names are producer-chosen, so an extension
+   * called `hasOwnProperty` or `toString` cannot shadow a method. Use `Object.hasOwn(extensions,
+   * name)` or `name in extensions` rather than methods on the object, or spread it into a plain one.
+   */
   readonly extensions: Readonly<Record<string, string>>;
 }

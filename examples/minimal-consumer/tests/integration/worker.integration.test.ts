@@ -30,12 +30,14 @@ describe.skipIf(
   // suffixed per run and why beforeAll deletes before it creates.
   const topicId = "werken-example-topic";
   const subscriptionId = "werken-example-sub";
-  const fixtures = { subscriptions: [subscriptionId], topics: [topicId] };
+  const deadLetterTopicId = "werken-example-dead-letters";
+  const fixtures = { subscriptions: [subscriptionId], topics: [topicId, deadLetterTopicId] };
   const pubsub = new PubSub({ projectId: PROJECT });
 
   beforeAll(async () => {
     await resetPubSubFixtures(pubsub, fixtures);
     await pubsub.createTopic(topicId);
+    await pubsub.createTopic(deadLetterTopicId);
     await pubsub.topic(topicId).createSubscription(subscriptionId, { ackDeadlineSeconds: 60 });
   });
 
@@ -50,6 +52,7 @@ describe.skipIf(
         ...process.env,
         GCP_PROJECT_ID: PROJECT,
         PUBSUB_SUBSCRIPTION: subscriptionId,
+        PUBSUB_DEAD_LETTER_TOPIC: deadLetterTopicId,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
@@ -76,12 +79,12 @@ describe.skipIf(
       });
 
       const deadline = Date.now() + 60_000;
-      while (Date.now() < deadline && !output.includes("dispatched known-1 via dhl")) {
+      while (Date.now() < deadline && !output.includes('dispatched "known-1" via "dhl"')) {
         if (child.exitCode !== null) throw new Error(`worker exited early (${child.exitCode}):\n${output}`);
         await new Promise((r) => setTimeout(r, 100));
       }
 
-      expect(output).toContain("dispatched known-1 via dhl");
+      expect(output).toContain('dispatched "known-1" via "dhl"');
     } finally {
       child.kill("SIGTERM");
     }

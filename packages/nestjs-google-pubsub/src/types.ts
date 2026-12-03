@@ -33,6 +33,11 @@ export interface CloudEventContext {
   readonly dataschema?: string;
   readonly datacontenttype: string;
   readonly traceparent?: string;
+  /**
+   * Unknown `ce-*` attributes, prefix stripped. A null-prototype object, since a producer chooses
+   * the names: use `Object.hasOwn(ctx.extensions, name)` or `name in ctx.extensions` rather than
+   * methods on it, or spread it into a plain object.
+   */
   readonly extensions: Readonly<Record<string, string>>;
 
   /** Delivery attempt, 1-based and normalised — Pub/Sub's own 0 becomes 1. */

@@ -16,6 +16,10 @@ type OtelApi = typeof import("@opentelemetry/api");
 let cached: OtelApi | null | undefined;
 
 export function loadOtelApi(): OtelApi | undefined {
-  cached ??= (optionalRequire("@opentelemetry/api") as OtelApi | undefined) ?? null;
+  // An explicit undefined check, not `??=`: null is nullish too, so `??=` would treat the cached
+  // "not installed" answer as unresolved and repeat the failed require on every call.
+  if (cached === undefined) {
+    cached = (optionalRequire("@opentelemetry/api") as OtelApi | undefined) ?? null;
+  }
   return cached ?? undefined;
 }

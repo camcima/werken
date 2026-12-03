@@ -101,6 +101,11 @@ Everything else is optional and degrades sensibly: `ce-datacontenttype` falls ba
 `ce-time` falls back to the Pub/Sub publish time, and any unrecognised `ce-*` attribute is
 preserved verbatim on `ctx.extensions` rather than dropped.
 
+`ctx.extensions` has no prototype. The names come from the producer, so an extension called
+`hasOwnProperty` or `toString` would otherwise shadow the method and throw when your code called it.
+Use `Object.hasOwn(ctx.extensions, "tenantid")` or `"tenantid" in ctx.extensions`, or
+`{ ...ctx.extensions }` if you need an ordinary object.
+
 **Your payload is not constrained.** Werken parses the body as JSON, or decodes it as Avro when you
 configure `schemaRegistry` — and with your own `encode`, it can be any format you like, declared
 honestly: return `{ data, datacontenttype }` and the event says what the bytes actually are.
@@ -168,7 +173,7 @@ await app.listen();
 Two runnable examples:
 
 - **[`examples/minimal-consumer`](examples/minimal-consumer)** — the smallest possible consumer. A
-  12-line handler with business logic only.
+  13-line handler with business logic only.
 - **[`examples/advanced-consumer`](examples/advanced-consumer)** — what a production consumer needs:
   Avro schema resolution, Postgres idempotency, wildcard routing and dead-lettering. Paired with
   **[`examples/publisher`](examples/publisher)** for the writing side.
@@ -223,6 +228,11 @@ schema that could not be _fetched_ says nothing about the message; the next deli
 likely decode it, so it nacks rather than turning a Schema Service blip into a manual redrive of
 everything in flight during it. Catch `WriterSchemaUnavailableError` to tell them apart yourself.
 
+Policies are checked at startup. An unknown value (`"acknowledge"`, `"ACK"`) is refused rather than
+treated as dead-letter, and so is a policy set explicitly to `"dead-letter"` with no
+`deadLetterTopic`, since that can only ever nack. The defaults are exempt: without a topic they nack
+by design, and the pipeline logs an error naming the missing topic each time.
+
 Two orderings in there are deliberate and worth knowing:
 
 - **The idempotency check precedes decode.** A duplicate should not pay the decode cost, and a
@@ -273,7 +283,7 @@ Redrive tooling reads the attribute and restores order itself.
 | [Migrating an existing consumer](docs/migration.md)              | What to delete, and the one behaviour change that bites      |
 | [Werken vs. Nest microservices](docs/vs-nestjs-microservices.md) | Every difference, with the source that proves it             |
 | [Idempotency schema](docs/idempotency-schema.sql)                | DDL for your own migration pipeline                          |
-| [Worked example: minimal](examples/minimal-consumer)             | A 12-line handler with tests that need no GCP                |
+| [Worked example: minimal](examples/minimal-consumer)             | A 13-line handler with tests that need no GCP                |
 | [Worked example: advanced](examples/advanced-consumer)           | Avro, Postgres idempotency, wildcard routing, dead-lettering |
 | [Worked example: publisher](examples/publisher)                  | The writing side: `createEventPublisher`, ordering, batches  |
 
@@ -636,8 +646,13 @@ Behaviour that matters:
   for availability. It does **not** loosen anything else: a missing reader type, a definition that is
   not valid Avro, and a writer the reader cannot resolve stay fatal whatever `strict` says, because
   there the schema is known and the message still cannot be read correctly.
-- **An unfetchable writer schema nacks, it does not dead-letter.** With `strict` left on, that
-  failure reaches the pipeline as `WriterSchemaUnavailableError` and takes
+- **The `strict: false` fallback is JSON-only, and hands over the wire form.** A BINARY body is Avro
+  binary, which plain JSON cannot read, so on a BINARY topic an unfetchable schema still takes
+  `validation.onSchemaUnavailable`. On a JSON topic the handler gets Avro JSON as-is: a nullable
+  union arrives as `{"string": "v"}` rather than `"v"`, and `bytes`, `fixed` and `long` fields are not
+  converted. Handlers on such schemas must tolerate both forms while the fallback is active.
+- **An unfetchable writer schema nacks, it does not dead-letter.** With `strict` left on, or on a
+  BINARY topic, that failure reaches the pipeline as `WriterSchemaUnavailableError` and takes
   `validation.onSchemaUnavailable` (default `nack`) rather than `onDecodeFailure`. Nothing is known
   to be wrong with the message, so redelivering costs a retry while dead-lettering costs a manual
   redrive of everything in flight during the outage.

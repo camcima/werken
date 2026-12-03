@@ -25,7 +25,12 @@ async function bootstrap() {
       "PUBSUB_SUBSCRIPTION",
       "Run `pnpm --filter @werken/example-advanced-consumer provision` first.",
     ),
-    deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
+    // Required like the rest: three policies below and the handler's TerminalEventError all resolve
+    // to it, and without one every one of them nacks forever instead.
+    deadLetterTopic: requireEnv(
+      "PUBSUB_DEAD_LETTER_TOPIC",
+      "Run `pnpm --filter @werken/example-advanced-consumer provision` first.",
+    ),
 
     // Resolves the writer schema by revision and decodes into the reader type above. Strict by
     // default: a schema that cannot be read fails the message rather than guessing.

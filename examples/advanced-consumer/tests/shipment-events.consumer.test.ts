@@ -45,17 +45,47 @@ describe("shipment events consumer", () => {
     expect(harness.acked).toHaveLength(1);
   });
 
-  // The exact pattern must win over com.example.shipment.* — otherwise a cancellation would be
-  // projected as a ready, which is silent data corruption rather than a loud failure.
-  test("routes a cancellation to the exact handler, not the wildcard", async () => {
+  // Each kind's own wildcard must outrank the stream-wide catch-all, for every revision — otherwise
+  // a cancelled.v2 would fall through to a route that knows nothing about cancellation, which is
+  // silent data corruption rather than a loud failure.
+  test.each(["com.example.shipment.cancelled.v1", "com.example.shipment.cancelled.v2"])(
+    "routes %s to the cancellation handler",
+    async (type) => {
+      await start();
+
+      await harness.emit(type, { shipmentId: "s-2" }, { subject: "s-2" });
+
+      expect(projection.applied).toEqual([
+        { shipmentId: "s-2", status: "cancelled", carrier: undefined, occurredAt: expect.any(Date) },
+      ]);
+    },
+  );
+
+  test("projects a new revision of ready without a code change", async () => {
     await start();
 
-    await harness.emit("com.example.shipment.cancelled.v1", { shipmentId: "s-2" }, { subject: "s-2" });
+    await harness.emit("com.example.shipment.ready.v2", { shipmentId: "s-1", carrier: "dhl" }, { subject: "s-1" });
 
     expect(projection.applied).toEqual([
-      { shipmentId: "s-2", status: "cancelled", carrier: undefined, occurredAt: expect.any(Date) },
+      { shipmentId: "s-1", status: "ready", carrier: "dhl", occurredAt: expect.any(Date) },
     ]);
   });
+
+  // A kind the projection has no status for must not be guessed at. Dead-lettered rather than
+  // acked, so the events can be redriven once the projection learns the new kind.
+  test.each(["com.example.shipment.delayed.v1", "com.example.shipment.cancelled"])(
+    "dead-letters %s, a kind the projection cannot represent",
+    async (type) => {
+      await start();
+
+      await harness.emit(type, { shipmentId: "s-3", carrier: "dhl" }, { subject: "s-3" });
+
+      expect(projection.applied).toHaveLength(0);
+      expect(harness.deadLettered).toHaveLength(1);
+      expect(harness.deadLettered[0].reason).toContain(type);
+      expect(harness.nacked).toHaveLength(0);
+    },
+  );
 
   // Pub/Sub is at-least-once, so the same `ce-id` will arrive twice sooner or later. The projection
   // write is not naturally idempotent — a second apply would re-run it against whatever the row
@@ -80,5 +110,22 @@ describe("shipment events consumer", () => {
     expect(projection.applied).toHaveLength(0);
     expect(harness.deadLettered).toHaveLength(1);
     expect(harness.deadLettered[0].reason).toMatch(/shipmentId/);
+  });
+
+  // Each of these used to throw a TypeError or reach Postgres as a NOT NULL violation — neither is
+  // terminal, so the message nacked and redelivered forever instead of dead-lettering.
+  test.each([
+    ["a null payload", null],
+    ["a non-object payload", "s-1"],
+    ["a null shipmentId", { shipmentId: null }],
+    ["a numeric shipmentId", { shipmentId: 42 }],
+  ])("dead-letters %s instead of retrying it forever", async (_label, payload) => {
+    await start();
+
+    await harness.emit("com.example.shipment.ready.v1", payload, { subject: "none" });
+
+    expect(projection.applied).toHaveLength(0);
+    expect(harness.deadLettered).toHaveLength(1);
+    expect(harness.nacked).toHaveLength(0);
   });
 });

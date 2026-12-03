@@ -48,6 +48,11 @@ export class WerkenPubSubTransport
   private draining = false;
   /** The in-progress drain, so every later close() awaits it rather than reporting a false finish. */
   private closing?: Promise<void>;
+  /**
+   * Set by the first close() and never cleared. close() is memoised, so a transport that subscribed
+   * after it would be a live consumer no later close() could stop; startup checks this instead.
+   */
+  private closeRequested = false;
   // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Server<EventsMap> constrains to Record<string, Function>, so this is the type Nest hands us
   private readonly listeners = new Map<keyof WerkenTransportEvents, Function[]>();
   private pipeline: MessagePipeline;
@@ -133,6 +138,12 @@ export class WerkenPubSubTransport
   }
 
   private async start(): Promise<void> {
+    // Reachable without a mistake: with enableShutdownHooks(), a SIGTERM during a slow bootstrap
+    // drives close() before app.listen() runs.
+    if (this.closeRequested) {
+      throw new Error("werken: listen() called after close() — a closed transport cannot be restarted");
+    }
+
     // Validated before anything connects, so a bad number fails here rather than as surprising SDK,
     // timer or SQL behaviour much later.
     assertValidOptions(this.options);
@@ -213,6 +224,11 @@ export class WerkenPubSubTransport
     // startup failure, not a consumer that sits there healthy and receives nothing.
     if (prefix !== undefined && prefix !== "" && this.subscription.exists !== undefined) {
       const [exists] = await this.subscription.exists();
+      // The one await in startup, so the one place a close() can land mid-way. drain() has already
+      // closed whatever was created; attaching listeners now would revive it.
+      if (this.closeRequested) {
+        throw new Error("werken: close() was called while the transport was starting — not subscribing");
+      }
       if (!exists) {
         throw new Error(
           `werken: subscription ${JSON.stringify(subscriptionName)} does not exist in project ` +
@@ -274,6 +290,7 @@ export class WerkenPubSubTransport
    * was supposed to protect it.
    */
   async close(): Promise<void> {
+    this.closeRequested = true;
     this.closing ??= this.drain();
     return this.closing;
   }

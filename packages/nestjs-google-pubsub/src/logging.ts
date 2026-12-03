@@ -32,5 +32,16 @@ export function eventLogFields(message: IncomingMessage): EventLogFields {
 export function withEventFields(text: string, message: IncomingMessage): string {
   const fields = eventLogFields(message);
   const present = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
-  return `${text} ${JSON.stringify(present)}`;
+  return `${escapeControlCharacters(text)} ${JSON.stringify(present)}`;
+}
+
+/**
+ * Log text is routinely built from producer-controlled values — a ce-type, a ce-id, an error
+ * message — and Pub/Sub attributes may contain any character. Container log pipelines treat every
+ * line as its own entry, so a raw newline lets a producer forge whole records. Control characters,
+ * and the two Unicode line separators, are written as their JSON escapes instead, the same way the
+ * JSON suffix already handles them.
+ */
+export function escapeControlCharacters(text: string): string {
+  return text.replace(/[\p{Cc}\u2028\u2029]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }

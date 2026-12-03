@@ -4,12 +4,12 @@ A read-model builder: consumes shipment events and maintains a Postgres projecti
 [`../minimal-consumer`](../minimal-consumer) shows the smallest possible handler, this one shows the
 features a production consumer actually needs.
 
-| Feature                | Why this service needs it                                        |
-| ---------------------- | ---------------------------------------------------------------- |
-| Avro schema resolution | It has a producer contract, and must survive a field being added |
-| Idempotency (Postgres) | It writes to a database; a redelivery would double-apply         |
-| Wildcard routing       | It reads a stream, with one exact route outranking the wildcard  |
-| Dead-lettering         | A payload with no shipment id will never become processable      |
+| Feature                | Why this service needs it                                          |
+| ---------------------- | ------------------------------------------------------------------ |
+| Avro schema resolution | It has a producer contract, and must survive a field being added   |
+| Idempotency (Postgres) | It writes to a database; a redelivery would double-apply           |
+| Wildcard routing       | Each kind takes any revision; unknown kinds dead-letter, not guess |
+| Dead-lettering         | A payload with no shipment id will never become processable        |
 
 ## Running it
 
@@ -28,7 +28,8 @@ pnpm --filter @werken/example-advanced-consumer start
 
 Then publish some events with [`../publisher`](../publisher) and watch `shipment_projection` fill.
 
-It fails at startup rather than degrading if `DATABASE_URL` is unset or the subscription is missing.
+It fails at startup rather than degrading if `DATABASE_URL` or `PUBSUB_DEAD_LETTER_TOPIC` is unset or
+the subscription is missing.
 
 ## Pruning the idempotency table
 

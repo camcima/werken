@@ -174,6 +174,30 @@ describe("store failures", () => {
     expect(warnings.join("\n")).toMatch(/already recorded/);
   });
 
+  // ce-id is producer-controlled and these two lines do not go through withEventFields.
+  test("escapes control characters in a ce-id it logs", async () => {
+    const store: IdempotencyStore = {
+      has: async () => false,
+      tryRecord: async (key) => {
+        if (key.id.startsWith("dup")) return false;
+        throw new Error("database down");
+      },
+    };
+    const lines: string[] = [];
+    const logger = {
+      warn: (m: unknown) => void lines.push(String(m)),
+      error: (m: unknown) => void lines.push(String(m)),
+    };
+    const pipeline = pipelineWith({ [TYPE]: vi.fn() }, { idempotencyStore: store, logger });
+
+    for (const id of ["dup\nforged line", "err\nforged line"]) {
+      await pipeline.handle(message({ attributes: { ...message().attributes, "ce-id": id } }));
+    }
+
+    expect(lines).toHaveLength(2);
+    for (const line of lines) expect(line).not.toMatch(/\p{Cc}/u);
+  });
+
   test("says nothing when the record was written normally", async () => {
     const store: IdempotencyStore = { has: async () => false, tryRecord: async () => true };
     const warnings: string[] = [];

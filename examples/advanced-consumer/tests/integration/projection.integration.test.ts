@@ -192,7 +192,7 @@ describe.skipIf(
       // back-pressure — it hands every message for a key to the subscriber at once — so the two
       // writes to the s-1 row race and whichever reaches Postgres last wins. Asserting the settled
       // value here fails about one run in ten for a reason that exists only in the emulator. That
-      // the exact route beats the wildcard is covered in ../shipment-events.consumer.test.ts,
+      // the cancellation route beats the catch-all is covered in ../shipment-events.consumer.test.ts,
       // through the same DI and the same pipeline.
       expect(["ready", "cancelled"]).toContain(rows.find((r) => r.shipment_id === "s-1")?.status);
     } finally {

@@ -81,6 +81,27 @@ describe("toSubscriberOptions", () => {
     });
   });
 
+  // Object spread copies an explicit undefined over the default, and the SDK then substitutes its
+  // own defaults (1000 messages / 100 MiB) — the over-leasing this mapping exists to prevent.
+  // `{ maxOutstandingMessages: cfg.max }` with cfg.max absent is the ordinary way that happens.
+  test("keeps the defaults for fields given as undefined", () => {
+    const options = toSubscriberOptions({
+      projectId: "p",
+      subscription: "s",
+      flowControl: {
+        maxOutstandingMessages: undefined,
+        maxOutstandingBytes: undefined,
+        allowExcessMessages: undefined,
+      },
+    });
+
+    expect(options.flowControl).toEqual({
+      maxMessages: 50,
+      maxBytes: 20 * 1024 * 1024,
+      allowExcessMessages: false,
+    });
+  });
+
   test("never emits the SDK-unknown names", () => {
     const options = toSubscriberOptions({ projectId: "p", subscription: "s" });
 
@@ -568,5 +589,77 @@ describe("closing down cleanly", () => {
 
     expect(client.close).toHaveBeenCalled();
     await first;
+  });
+});
+
+/**
+ * close() is memoised, so once it has run, every later close() returns the same settled promise.
+ * A listen() after that used to subscribe anyway — a live consumer leasing messages that no close()
+ * could ever stop. That is reachable without a mistake: with enableShutdownHooks(), a SIGTERM during
+ * a slow bootstrap drives close() before app.listen() runs. A closed transport stays closed.
+ */
+describe("close is final", () => {
+  const listenResult = (transport: WerkenPubSubTransport) =>
+    new Promise<unknown>((resolve) => transport.listen((error?: unknown) => resolve(error)));
+
+  test("refuses to subscribe when close() ran before listen()", async () => {
+    const { client } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+    });
+    vi.spyOn(transport["logger"], "log").mockImplementation(() => {});
+
+    await transport.close();
+    const error = await listenResult(transport);
+
+    expect(String(error)).toMatch(/after close/);
+    expect(client.subscription).not.toHaveBeenCalled();
+  });
+
+  test("refuses a second listen() after a listen/close cycle", async () => {
+    const { client } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+    });
+    vi.spyOn(transport["logger"], "log").mockImplementation(() => {});
+
+    await listenReady(transport);
+    await transport.close();
+    const error = await listenResult(transport);
+
+    expect(String(error)).toMatch(/after close/);
+    expect(client.subscription).toHaveBeenCalledTimes(1);
+  });
+
+  // The one await in startup is the existence check under a resource prefix. A close() that lands
+  // there must stop startup rather than let it attach a listener to a subscription drain closed.
+  test("abandons startup when close() lands during the subscription existence check", async () => {
+    const { client, subscription } = fakeClient();
+    let releaseExists: (value: [boolean]) => void = () => {};
+    const exists = vi.fn(() => new Promise<[boolean]>((resolve) => (releaseExists = resolve)));
+    Object.assign(subscription, { exists });
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      resourcePrefix: "alice",
+      createClient: () => client as never,
+    });
+    vi.spyOn(transport["logger"], "log").mockImplementation(() => {});
+    vi.spyOn(transport["logger"], "warn").mockImplementation(() => {});
+
+    const listening = listenResult(transport);
+    await settle();
+    expect(exists).toHaveBeenCalled();
+    await transport.close();
+    releaseExists([true]);
+    const error = await listening;
+
+    expect(String(error)).toMatch(/close\(\) was called while/);
+    expect(subscription.listenerCount("message")).toBe(0);
+    expect(client.close).toHaveBeenCalled();
   });
 });
