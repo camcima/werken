@@ -1,0 +1,26 @@
+CHANGELOG.md
+  h_2468ad78f29ad1 3-10
+examples/advanced-consumer/package.json
+  h_2468ad78f29ad1 3
+examples/minimal-consumer/package.json
+  h_2468ad78f29ad1 3
+examples/publisher/package.json
+  h_2468ad78f29ad1 3
+package.json
+  h_2468ad78f29ad1 60
+packages/cloudevents/package.json
+  h_2468ad78f29ad1 3
+packages/nestjs-google-pubsub/package.json
+  h_2468ad78f29ad1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b16c8431da7ca5734cc64e2a0dbd7d5f544f2521",
+  "prompts": {},
+  "humans": {
+    "h_2468ad78f29ad1": {
+      "author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
