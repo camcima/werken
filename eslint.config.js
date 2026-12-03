@@ -20,7 +20,9 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ["@nestjs/*/dist/*", "@nestjs/*/internal/*"],
+              // The bare forms too: `@nestjs/core/dist` resolves to the directory index, and `dist/*` alone
+              // needs a segment after it.
+              group: ["@nestjs/*/dist", "@nestjs/*/dist/*", "@nestjs/*/internal", "@nestjs/*/internal/*"],
               message:
                 "No deep imports into Nest internals (§2.3). Use a public entry point, or re-declare a minimal structural type locally.",
             },
