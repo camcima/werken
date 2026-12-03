@@ -2,6 +2,50 @@
 
 ## [0.7.0](https://github.com/camcima/werken/compare/v0.6.0...v0.7.0) (2026-12-03)
 
+A minor rather than a patch, although every commit below is a `fix:`. Five of the fixes can stop a
+consumer from starting or make existing code throw, so the number is the signal to read this section
+before upgrading.
+
+**Check before you upgrade**
+
+- **Rejection policies are validated at startup.** An unknown value for `onUnhandledPattern` or any
+  `validation.*` policy (`"acknowledge"`, `"ACK"`) used to be treated as `"dead-letter"`; it now
+  fails startup, naming the option. So does a policy set explicitly to `"dead-letter"` with no
+  `deadLetterTopic`, which could only ever nack. The defaults are unchanged and still nack without a
+  topic.
+- **`idempotency.ttlMs` must be a safe integer.** The SQL store binds it as `bigint`, so a fraction
+  failed every record — and a failed record is acked anyway, which silently disabled
+  de-duplication. A non-integer now fails at startup.
+- **`listen()` after `close()` now fails.** A closed transport cannot be restarted. Before, it
+  subscribed anyway and left a consumer no later `close()` could stop — reachable when a SIGTERM
+  during a slow bootstrap drives `close()` before `app.listen()`.
+- **On a BINARY topic with `schemaRegistry.strict: false`, an unfetchable writer schema now nacks.**
+  Plain JSON cannot read Avro binary, so the fallback used to fail as an ordinary decode error and
+  dead-letter every in-flight message during a Schema Service outage. It now takes
+  `validation.onSchemaUnavailable` (default nack). JSON-encoded topics still fall back.
+- **`ctx.extensions` has no prototype.** Extension names come from the producer, so one called
+  `hasOwnProperty` or `toString` could shadow the method and throw in consumer code. Code that calls
+  methods on `ctx.extensions`, or converts it to a string, now throws on every message: use
+  `Object.hasOwn(ctx.extensions, name)` or `name in ctx.extensions`, or spread it into a plain
+  object. Every extension is still kept.
+
+**Also**
+
+- `flowControl` fields given as `undefined` keep werken's defaults (50 messages, 20 MiB) instead of
+  falling through to the SDK's 1000 messages and 100 MiB.
+- A dead-letter publish stays within Pub/Sub's limits: attributes named after `Object.prototype`
+  members no longer exceed the 100-attribute count, and the unserialisable-detail marker is capped
+  at 1024 bytes. Either used to make the publish fail and the message nack forever.
+- `@opentelemetry/api` is looked up once per process when it is not installed, instead of on every
+  publish.
+- Control characters in log text are escaped, so producer-controlled `ce-type` and `ce-id` values
+  cannot forge log lines, and an invalid JSON body is no longer quoted in the rejection reason.
+- The test harness accepts an `idempotency.executor`, and attributes each dead-letter to the message
+  it came from.
+- A `ce-time` of 29 February 0000 is accepted.
+- `PublishOptions.topic` documents that destinations must come from a bounded set: each distinct
+  name keeps an SDK Topic for the publisher's lifetime.
+
 ### Bug Fixes
 
 * close the silent failure modes a security review found in the library ([0f90f0e](https://github.com/camcima/werken/commit/0f90f0e7e816bd005615a797510bdc77b525dc1b))
