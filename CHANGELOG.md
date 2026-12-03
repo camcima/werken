@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/camcima/werken/compare/v0.6.0...v0.7.0) (2026-12-03)
+
+### Bug Fixes
+
+* close the silent failure modes a security review found in the library ([0f90f0e](https://github.com/camcima/werken/commit/0f90f0e7e816bd005615a797510bdc77b525dc1b))
+* **deps:** clear the osv-scanner advisories published since October ([8996bf4](https://github.com/camcima/werken/commit/8996bf406511d1b4f3780ab76ca6d5f011638d3e))
+* **example:** validate payloads, require the dead-letter topic, route by kind ([f71a5bd](https://github.com/camcima/werken/commit/f71a5bd6e804b887f818737f0a3f227da75a9ac1))
+
 ## [0.6.0](https://github.com/camcima/werken/compare/v0.5.0...v0.6.0) (2026-09-27)
 
 A minor rather than a major, as with 0.2.0: the one breaking change is to a type, and the others
