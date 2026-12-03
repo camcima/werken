@@ -1,6 +1,6 @@
 import avro from "avsc";
 import { describe, expect, test, vi } from "vitest";
-import { SchemaDecodeError } from "@werken/nestjs-google-pubsub";
+import { SchemaDecodeError, WriterSchemaUnavailableError } from "@werken/nestjs-google-pubsub";
 import { AvroCodec } from "@werken/nestjs-google-pubsub/internal";
 
 const WRITER_V1 = {
@@ -247,18 +247,22 @@ describe("non-strict fallback", () => {
   });
 
   // The fallback is not a universal safety net: a body written in Avro's binary encoding is not
-  // JSON, so an unreachable schema is still fatal for a BINARY topic.
-  test("still fails on a binary body, which plain JSON cannot represent", async () => {
+  // JSON, so an unreachable schema is still fatal for a BINARY topic. It must stay the
+  // availability failure it is, though — a plain SchemaDecodeError would send the message down
+  // onDecodeFailure (dead-letter by default) instead of onSchemaUnavailable (nack).
+  test("does not fall back on a binary body, and keeps the failure marked as unavailability", async () => {
+    const warn = vi.fn();
     const codec = codecWith({
       strict: false,
-      logger: { debug: vi.fn(), warn: vi.fn() },
+      logger: { debug: vi.fn(), warn },
       fetchWriterSchema: async () => {
         throw new Error("schema service unavailable");
       },
     });
     const body = avro.Type.forSchema(WRITER_V1 as avro.Schema).toBuffer({ id: "e1", station: null });
 
-    await expect(codec.decode(body, meta("BINARY"))).rejects.toThrow(SchemaDecodeError);
+    await expect(codec.decode(body, meta("BINARY"))).rejects.toThrow(WriterSchemaUnavailableError);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/falling back to plain JSON/));
   });
 
   // `strict` is documented as controlling what happens when the writer schema cannot be *fetched*.

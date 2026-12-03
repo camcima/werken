@@ -112,14 +112,32 @@ describe("schema-aware decoding", () => {
  * wrong answer here: it demands a manual redrive for a blip in the Schema Service.
  */
 describe("writer schema unavailable", () => {
-  function unavailableCodec() {
+  function unavailableCodec(overrides: { strict?: boolean } = {}) {
     return new AvroCodec({
       fetchWriterSchema: async () => {
         throw new Error("schema service down");
       },
       readerTypeFor: () => TYPE_,
+      logger: { debug: () => {}, warn: () => {} },
+      ...overrides,
     });
   }
+
+  // strict: false cannot help a BINARY body — plain JSON cannot read Avro binary — so the outage
+  // must still reach the pipeline as unavailability rather than as an unreadable body.
+  test("nacks a BINARY body under strict: false rather than dead-lettering it", async () => {
+    const published: DeadLetterRequest[] = [];
+    const outcome = await pipelineWith(
+      { [TYPE]: () => {} },
+      {
+        codec: unavailableCodec({ strict: false }),
+        deadLetterPublisher: { publish: vi.fn(async (r: DeadLetterRequest) => void published.push(r)) },
+      },
+    ).handle(message(TYPE_.toBuffer({ id: "e1", station: null })));
+
+    expect(outcome).toBe("nack");
+    expect(published).toEqual([]);
+  });
 
   test("nacks under the default policy rather than dead-lettering", async () => {
     const published: DeadLetterRequest[] = [];

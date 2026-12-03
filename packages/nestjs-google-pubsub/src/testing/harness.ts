@@ -118,31 +118,50 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
    * producer-controlled and the body is arbitrary bytes, so any separator either could contain
    * would let two different messages flatten to one key — the collision this map exists to avoid.
    *
-   * No test demonstrates it. A collision currently resolves correctly anyway, because emits
-   * serialise, so the queue is shifted in the same order it was filled. This is defence against
-   * that ordering assumption changing, and consistency with the idempotency key encoding — not a
-   * fix for a reachable bug.
+   * A record leaves its queue when its message settles, not only when it is dead-lettered. Left
+   * behind, a settled record would sit at the head of the queue and be credited with the next
+   * dead-letter sharing its key. ce-type is part of the key so two events that share an id and a
+   * body but not a type never share a queue at all.
    */
   const inFlight = new Map<string, HarnessRecord[]>();
   const correlationKey = (attributes: Record<string, string>, body: string) =>
-    JSON.stringify([attributes["ce-id"] ?? "", body]);
+    JSON.stringify([attributes["ce-id"] ?? "", attributes["ce-type"] ?? "", body]);
+  const evict = (key: string, record: HarnessRecord) => {
+    const queue = inFlight.get(key);
+    if (queue === undefined) return;
+    const index = queue.indexOf(record);
+    if (index !== -1) queue.splice(index, 1);
+    if (queue.length === 0) inFlight.delete(key);
+  };
 
   const client: PubSubClientLike = {
     subscription: () => subscription,
     topic: () => ({
       publishMessage: async (published) => {
-        const record = inFlight.get(correlationKey(published.attributes, published.data.toString("utf8")))?.shift();
-        if (record !== undefined) {
-          deadLettered.push({
-            ...record,
-            reason: published.attributes["werken-dl-reason"],
-            stage: published.attributes["werken-dl-stage"] as DeadLetterStage,
-          });
-        }
+        const body = published.data.toString("utf8");
+        const key = correlationKey(published.attributes, body);
+        const record = inFlight.get(key)?.[0] ?? uncorrelated(published.attributes, body);
+        evict(key, record);
+        deadLettered.push({
+          ...record,
+          reason: published.attributes["werken-dl-reason"],
+          stage: published.attributes["werken-dl-stage"] as DeadLetterStage,
+        });
         return undefined;
       },
     }),
     close: () => {},
+  };
+
+  /**
+   * A dead-letter that matches no emitted message — the attribute limit can drop ce-id or ce-type
+   * from a crowded message — is still recorded, from what was published, rather than discarded. An
+   * empty deadLettered would let an assertion of "nothing was dead-lettered" pass for the wrong
+   * reason.
+   */
+  const uncorrelated = (published: Record<string, string>, body: string): HarnessRecord => {
+    const attributes = Object.fromEntries(Object.entries(published).filter(([k]) => !k.startsWith("werken-dl-")));
+    return { type: attributes["ce-type"], id: attributes["ce-id"] ?? "", attributes, body };
   };
 
   let builder: TestingModuleBuilder = Test.createTestingModule({ imports: [options.module] });
@@ -162,8 +181,11 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
     idempotency: {
       // Given the harness clock, so a test can advance time past the TTL and watch a marker expire.
       // Spread last so overriding just `ttlMs` or `consumer` keeps this store rather than silently
-      // dropping to the no-op one and disabling de-duplication.
-      store: new InMemoryIdempotencyStore({ now: () => now().getTime() }),
+      // dropping to the no-op one and disabling de-duplication. Left out when the caller brings
+      // either port of their own: the transport refuses a store and an executor together.
+      ...(options.idempotency?.store === undefined && options.idempotency?.executor === undefined
+        ? { store: new InMemoryIdempotencyStore({ now: () => now().getTime() }) }
+        : {}),
       consumer: "werken-harness",
       ...options.idempotency,
     },
@@ -209,10 +231,12 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
         deliveryAttempt: extra.deliveryAttempt ?? 1,
         orderingKey: extra.orderingKey ?? "",
         ack: () => {
+          evict(key, record);
           acked.push(record);
           resolve();
         },
         nack: () => {
+          evict(key, record);
           nacked.push(record);
           resolve();
         },

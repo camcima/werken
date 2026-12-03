@@ -241,6 +241,59 @@ describe("concurrent emits", () => {
   });
 });
 
+/**
+ * Dead-letters are matched back to the emitted message by ce-id and body. A message that settled
+ * without being dead-lettered used to leave its record queued forever, so a later message sharing
+ * that ce-id and body was reported with the stale record's type and attributes.
+ */
+describe("dead-letter attribution", () => {
+  test("does not credit a dead-letter to an earlier message that already settled", async () => {
+    const harness = await createWerkenTestHarness({ module: WorkerModule, onUnhandledPattern: "dead-letter" });
+
+    try {
+      await harness.emit(TYPE, { explode: true }, { id: "e1" });
+      await harness.emit("com.example.other.v1", { explode: true }, { id: "e1" });
+
+      expect(harness.nacked).toHaveLength(1);
+      expect(harness.deadLettered).toHaveLength(1);
+      expect(harness.deadLettered[0].type).toBe("com.example.other.v1");
+      expect(harness.deadLettered[0].stage).toBe("unhandled");
+    } finally {
+      await harness.close();
+    }
+  });
+});
+
+/**
+ * `idempotency` takes the transport's own option shape, so an executor type-checks. The harness
+ * used to add its in-memory store regardless, and the transport refused the pair with an error
+ * naming a store the caller never passed.
+ */
+describe("idempotency options", () => {
+  test("uses a caller's SQL executor instead of the default in-memory store", async () => {
+    const statements: string[] = [];
+    const executor = {
+      execute: async (sql: string) => {
+        statements.push(sql);
+        return { rowCount: sql.trimStart().startsWith("SELECT") ? 0 : 1 };
+      },
+    };
+    const harness = await createWerkenTestHarness({
+      module: WorkerModule,
+      idempotency: { consumer: "orders", executor: () => executor },
+    });
+
+    try {
+      await harness.emit(TYPE, { hello: "world" });
+
+      expect(harness.acked).toHaveLength(1);
+      expect(statements.length).toBeGreaterThan(0);
+    } finally {
+      await harness.close();
+    }
+  });
+});
+
 describe("after the harness stops", () => {
   // drain() already refused; close() left emit() hanging forever instead, which tells a reader
   // nothing about what they did wrong.

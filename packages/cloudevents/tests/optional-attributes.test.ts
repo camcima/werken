@@ -116,8 +116,24 @@ describe("extensions", () => {
 
     expect(Object.keys(extensions)).toEqual(["__proto__"]);
     expect(Object.getOwnPropertyDescriptor(extensions, "__proto__")?.value).toBe("v");
-    expect(Object.getPrototypeOf(extensions)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(extensions)).toBeNull();
   });
+
+  // A producer chooses these names. On an object that inherits from Object.prototype, an extension
+  // called hasOwnProperty or toString would shadow the method, and a consumer calling it would
+  // throw a TypeError the pipeline treats as transient — a redelivery loop from one attribute. With
+  // no prototype there is nothing to shadow, and every name is still kept as data.
+  test.each(["hasOwnProperty", "toString", "constructor", "valueOf", "isPrototypeOf"])(
+    "keeps an extension named %s as plain data, with nothing inherited for it to shadow",
+    (name) => {
+      const extensions = parseEnvelope({ ...required, [`ce-${name}`]: "v", "ce-tenantid": "acme" }).extensions;
+
+      expect(Object.getPrototypeOf(extensions)).toBeNull();
+      expect(Object.getOwnPropertyDescriptor(extensions, name)?.value).toBe("v");
+      expect(Object.hasOwn(extensions, "tenantid")).toBe(true);
+      expect({ ...extensions }).toEqual({ [name]: "v", tenantid: "acme" });
+    },
+  );
 
   test("ignores a bare ce- attribute, which names no extension", () => {
     expect(parseEnvelope({ ...required, "ce-": "v" }).extensions).toEqual({});

@@ -68,4 +68,16 @@ describe("withEventFields", () => {
 
     expect(JSON.parse(line.slice(line.indexOf("{")))).not.toHaveProperty("ceSubject");
   });
+
+  // The text is built from producer-controlled values — `no handler registered for <ce-type>` — and
+  // a container log pipeline treats every line as its own entry. An unescaped newline would let a
+  // producer forge whole log records, so control characters are escaped in the text as they
+  // already are in the JSON suffix.
+  test("escapes control characters in the text so a producer cannot start a new log line", () => {
+    const forged = 'x\n{"severity":"ERROR","message":"forged"}\r\u001b[2K';
+    const line = withEventFields(`werken: nacking at unhandled: no handler registered for ${forged}`, message());
+
+    expect(line).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+    expect(line).toContain("x\\u000a{");
+  });
 });

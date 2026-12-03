@@ -232,6 +232,25 @@ describe("structured detail and ordering provenance", () => {
     expect(JSON.parse(sent.attributes[DEAD_LETTER_ATTRIBUTES.detail])).toMatchObject({ unserialisable: true });
   });
 
+  // The unserialisable marker carries the thrown message, and a toJSON or getter can throw one of
+  // any length — an ORM entity complaining about an unloaded relation, say. A circular structure
+  // hides this, because V8 keeps that particular message short.
+  test("keeps the unserialisable marker within the attribute limit", async () => {
+    const detail = {
+      entity: {
+        toJSON() {
+          throw new Error("E".repeat(4000));
+        },
+      },
+    };
+
+    const sent = await publish({ detail });
+
+    const marker = sent.attributes[DEAD_LETTER_ATTRIBUTES.detail];
+    expect(Buffer.byteLength(marker, "utf8")).toBeLessThanOrEqual(1024);
+    expect(JSON.parse(marker)).toMatchObject({ unserialisable: true });
+  });
+
   // Redrive tooling cannot restore per-entity ordering without knowing the original key. Carried as
   // provenance, not as a live ordering key: republishing with one would need the dead-letter topic
   // built for ordering, and would serialise dead-letter publishes per key.
@@ -307,6 +326,37 @@ describe("Pub/Sub attribute limits", () => {
     });
 
     expect(Object.keys(sent.attributes).length).toBeLessThanOrEqual(100);
+  });
+
+  // `key in provenance` would also find Object.prototype members, so an attribute named toString
+  // was counted as already present in provenance — and still copied. 97 attributes plus 4
+  // provenance keys took the fast path and published 101.
+  test("does not mistake prototype member names for provenance keys", async () => {
+    const named = Object.fromEntries(Array.from({ length: 94 }, (_, i) => [`attr-${i}`, String(i)]));
+    const sent = await publishWith({
+      message: incoming({ attributes: { ...named, toString: "x", "ce-type": TYPE, "ce-id": "id-1" } }),
+    });
+
+    expect(Object.keys(sent.attributes).length).toBeLessThanOrEqual(100);
+  });
+
+  // Assigning `attributes["__proto__"] = value` hits the prototype setter and silently drops it.
+  test("carries an attribute named __proto__ when it has to drop others", async () => {
+    const original: Record<string, string> = {};
+    Object.defineProperty(original, "__proto__", {
+      value: "kept",
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+    for (let i = 0; i < 99; i++) original[`attr-${i}`] = String(i);
+    original["ce-type"] = TYPE;
+    original["ce-id"] = "id-1";
+
+    const sent = await publishWith({ message: incoming({ attributes: original }) });
+
+    expect(Object.keys(sent.attributes).length).toBeLessThanOrEqual(100);
+    expect(Object.getOwnPropertyDescriptor(sent.attributes, "__proto__")?.value).toBe("kept");
   });
 
   // Provenance is why the message is on the topic at all, and the envelope is what redrive needs to

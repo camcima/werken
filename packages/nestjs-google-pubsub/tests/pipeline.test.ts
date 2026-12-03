@@ -23,10 +23,14 @@ function message(overrides: Partial<IncomingMessage> = {}): IncomingMessage {
   };
 }
 
-function pipelineWith(handlers: Record<string, (data: unknown, ctx: CloudEventContext) => unknown>) {
+function pipelineWith(
+  handlers: Record<string, (data: unknown, ctx: CloudEventContext) => unknown>,
+  extra: Partial<ConstructorParameters<typeof MessagePipeline>[0]> = {},
+) {
   return new MessagePipeline({
     subscription: "projects/p/subscriptions/s",
     resolveRoute: (type) => (handlers[type] === undefined ? null : { handler: handlers[type], pattern: type }),
+    ...extra,
   });
 }
 
@@ -168,6 +172,22 @@ describe("malformed input", () => {
     const bad = message({ data: Buffer.from("{not json") });
 
     expect(await pipelineWith({ [TYPE]: () => {} }).handle(bad)).toBe("nack");
+  });
+
+  // V8's SyntaxError message quotes the start of the input verbatim — newlines included — and the
+  // reason lands in a log line and in werken-dl-reason. Payload bodies are never logged.
+  test("does not echo any of an invalid body into the rejection reason", async () => {
+    const errors: string[] = [];
+    const bad = message({ data: Buffer.from("secret\nbody") });
+
+    await pipelineWith(
+      { [TYPE]: () => {} },
+      { logger: { warn: () => {}, error: (m: unknown) => void errors.push(String(m)) } },
+    ).handle(bad);
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).not.toContain("secret");
+    expect(errors[0]).toContain("not valid JSON");
   });
 
   test("treats an empty body as an undefined payload rather than a parse failure", async () => {

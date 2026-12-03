@@ -157,8 +157,10 @@ function withinAttributeLimit(
   provenance: Record<string, string>,
 ): Record<string, string> {
   // Keys provenance overwrites cost nothing extra, so they are not counted twice — which is the
-  // case when a message that was already dead-lettered once passes through again.
-  const carried = Object.keys(original).filter((key) => !(key in provenance));
+  // case when a message that was already dead-lettered once passes through again. Own keys only:
+  // `in` would also find Object.prototype members, so an attribute named `toString` would be left
+  // out of the count while the spread below still copied it, landing the publish over the limit.
+  const carried = Object.keys(original).filter((key) => !Object.hasOwn(provenance, key));
   if (Object.keys(provenance).length + carried.length <= MAX_ATTRIBUTES) {
     return { ...original, ...provenance };
   }
@@ -171,8 +173,9 @@ function withinAttributeLimit(
   const budget = Math.max(MAX_ATTRIBUTES - Object.keys(provenance).length - 1, 0);
   const kept = ordered.slice(0, budget);
 
-  const attributes: Record<string, string> = {};
-  for (const key of kept) attributes[key] = original[key];
+  // fromEntries defines rather than assigns, so a carried `__proto__` stays an attribute instead of
+  // hitting the prototype setter and vanishing.
+  const attributes = Object.fromEntries(kept.map((key) => [key, original[key]])) as Record<string, string>;
   return {
     ...attributes,
     ...provenance,
@@ -183,10 +186,10 @@ function withinAttributeLimit(
 /** Marks a value as cut rather than letting it read as though the text simply ended there. */
 const TRUNCATION_MARKER = "…[truncated]";
 
-function truncateAttribute(value: string): string {
-  if (Buffer.byteLength(value, "utf8") <= MAX_ATTRIBUTE_BYTES) return value;
+function truncateAttribute(value: string, limit = MAX_ATTRIBUTE_BYTES): string {
+  if (Buffer.byteLength(value, "utf8") <= limit) return value;
 
-  const budget = MAX_ATTRIBUTE_BYTES - Buffer.byteLength(TRUNCATION_MARKER, "utf8");
+  const budget = limit - Buffer.byteLength(TRUNCATION_MARKER, "utf8");
   let bytes = 0;
   let head = "";
   // Accumulated per code point rather than sliced per byte: slicing bytes can cut a multi-byte
@@ -215,14 +218,24 @@ function serialiseDetail(detail: Record<string, unknown>): string {
   try {
     json = JSON.stringify(detail);
   } catch (error) {
-    return JSON.stringify({
-      unserialisable: true,
-      reason: error instanceof Error ? error.message : String(error),
-    });
+    return unserialisableMarker(error instanceof Error ? error.message : String(error));
   }
 
   if (json === undefined) return JSON.stringify({ unserialisable: true, reason: "not representable as JSON" });
 
   const bytes = Buffer.byteLength(json, "utf8");
   return bytes <= MAX_ATTRIBUTE_BYTES ? json : JSON.stringify({ truncated: true, bytes });
+}
+
+/**
+ * The thrown message is whatever a `toJSON` or getter chose to throw, so it is bounded like every
+ * other value here. JSON escaping can grow the text, so the reason is cut well below the limit and
+ * the result re-measured, rather than computing the escaped length exactly.
+ */
+function unserialisableMarker(reason: string): string {
+  const whole = JSON.stringify({ unserialisable: true, reason });
+  if (Buffer.byteLength(whole, "utf8") <= MAX_ATTRIBUTE_BYTES) return whole;
+
+  const cut = JSON.stringify({ unserialisable: true, reason: truncateAttribute(reason, MAX_ATTRIBUTE_BYTES / 2) });
+  return Buffer.byteLength(cut, "utf8") <= MAX_ATTRIBUTE_BYTES ? cut : JSON.stringify({ unserialisable: true });
 }

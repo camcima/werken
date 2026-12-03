@@ -7,7 +7,7 @@ import { idempotencyKeyToString } from "./idempotency.js";
 import type { IdempotencyKey, IdempotencyStore } from "./idempotency.js";
 import { schemaMetaFromAttributes } from "./schema/attributes.js";
 import type { Telemetry } from "./telemetry.js";
-import { withEventFields } from "./logging.js";
+import { escapeControlCharacters, withEventFields } from "./logging.js";
 import { WriterSchemaUnavailableError } from "./schema/avro-codec.js";
 import type { AvroCodec } from "./schema/avro-codec.js";
 import type { CloudEventContext, IncomingMessage } from "./types.js";
@@ -56,8 +56,9 @@ export interface ValidationOptions {
    * lettering here turns a blip into a manual redrive of every in-flight message, which
    * is the same reasoning that makes an unreadable idempotency store nack rather than reprocess.
    *
-   * Only reachable with `schemaRegistry.strict` left on: with it off the codec has already fallen
-   * back to plain JSON for exactly this failure and decode never fails.
+   * With `schemaRegistry.strict` off, a JSON-encoded topic falls back to plain JSON instead and
+   * never reaches this policy. A BINARY topic always can: plain JSON cannot read Avro binary, so the
+   * codec does not fall back there whatever `strict` says.
    */
   onSchemaUnavailable?: RejectionPolicy;
   /** Default false. */
@@ -301,13 +302,15 @@ export class MessagePipeline {
         // side effect. Nothing here can undo it — the point is that it stops being invisible, since
         // this is precisely the duplicate the store exists to prevent.
         this.options.logger?.warn(
-          `werken: ${key.id} was already recorded by another consumer — the handler ran on a duplicate`,
+          `werken: ${escapeControlCharacters(key.id)} was already recorded by another consumer — the handler ran on a duplicate`,
         );
       }
     } catch (error) {
       // The side effect already happened. Nacking now would guarantee a duplicate; acking risks
       // one only if the write was genuinely lost.
-      this.options.logger?.error(`werken: failed to record ${key.id}: ${asMessage(error)} — acking anyway`);
+      this.options.logger?.error(
+        escapeControlCharacters(`werken: failed to record ${key.id}: ${asMessage(error)} — acking anyway`),
+      );
     }
   }
 
@@ -367,7 +370,15 @@ function decodeReason(error: unknown): string {
 }
 
 function plainJson(message: IncomingMessage): unknown {
-  return message.data.length === 0 ? undefined : JSON.parse(message.data.toString("utf8"));
+  if (message.data.length === 0) return undefined;
+  try {
+    return JSON.parse(message.data.toString("utf8"));
+  } catch {
+    // A fixed message, not V8's: that one quotes the start of the body verbatim, and the reason is
+    // logged and carried in werken-dl-reason. Payload bodies are never logged. Still a SyntaxError,
+    // so the decode-failure metric label is unchanged.
+    throw new SyntaxError("message body is not valid JSON");
+  }
 }
 
 function asMessage(error: unknown): string {
