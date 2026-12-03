@@ -75,6 +75,24 @@ describe("ShipmentEventsConsumer", () => {
     expect(harness.nacked).toHaveLength(0);
   });
 
+  // Nothing validates a plain-JSON body before the handler sees it. Each of these used to throw a
+  // TypeError, which is not terminal, so the message nacked and redelivered forever.
+  test.each([
+    ["a null payload", null],
+    ["an empty object", {}],
+    ["a numeric shipmentId", { shipmentId: 42, carrier: "acme-freight" }],
+    ["a missing carrier", { shipmentId: "known-1" }],
+  ])("dead-letters %s instead of retrying it forever", async (_label, payload) => {
+    await start();
+
+    await harness.emit(TYPE, payload);
+
+    expect(dispatch.dispatched).toHaveLength(0);
+    expect(harness.deadLettered).toHaveLength(1);
+    expect(harness.deadLettered[0].stage).toBe("handler");
+    expect(harness.nacked).toHaveLength(0);
+  });
+
   test("ignores event types this consumer does not handle", async () => {
     await start();
 
