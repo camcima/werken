@@ -23,8 +23,10 @@
 #
 # Suppressed deliberately, and this is neither dev-only nor a dependency we ship:
 #
-#  1. There is no fix to take. @google-cloud/pubsub 5.3.1 is the latest release and depends on
-#     `@opentelemetry/core: ^1.30.1`. 1.30.1 is the highest 1.x, and the fix landed only in 2.8.0.
+#  1. There is no fix inside the version line this repo supports. @google-cloud/pubsub 5.x depends
+#     on `@opentelemetry/core: ^1.30.1`; 1.30.1 is the highest 1.x, and the fix landed only in
+#     2.8.0. @google-cloud/pubsub 6.x moves to `^2.8.0`, but that major is deliberately held by the
+#     maintainer (renewed 2026-12-03 on that basis).
 #  2. It is not ours to ship. It arrives through @google-cloud/pubsub, a peerDependency, so it sits
 #     in the consumer's tree where their own audit surfaces it. A pnpm override would turn this job
 #     green without changing a single consumer install — security theatre, and it would also force
@@ -34,11 +36,11 @@
 #     Pub/Sub attributes. The advisory's messaging-transport caveat is about code that extracts
 #     baggage over a non-HTTP transport, which this does not do.
 #
-# Revisit when @google-cloud/pubsub moves to @opentelemetry/core 2.x.
+# Revisit when the @google-cloud/pubsub 6.x hold is lifted.
 [[IgnoredVulns]]
 id = "GHSA-8988-4f7v-96qf"
-ignoreUntil = 2026-11-30
-reason = "No upstream fix available: @google-cloud/pubsub 5.3.1 (latest) pins @opentelemetry/core ^1.30.1, patched only in 2.8.0. Reaches this repo through a peerDependency, and werken never extracts baggage, so the vulnerable propagator path is unreachable here."
+ignoreUntil = 2027-01-31
+reason = "Fixed only in @opentelemetry/core 2.8.0, which arrives with @google-cloud/pubsub 6.x, a major the maintainer is holding; 5.x pins ^1.30.1. Reaches this repo through a peerDependency, and werken never extracts baggage, so the vulnerable propagator path is unreachable here."
 
 # GHSA-m8vh-jmq9-5rjg — @nestjs/microservices < 11.2.4: a deeply nested microservice message
 # pattern can terminate the process. GHSA-96h4-vgxj-gvm2 — @nestjs/microservices < 11.2.5:
@@ -62,15 +64,35 @@ id = "GHSA-96h4-vgxj-gvm2"
 ignoreUntil = 2027-01-31
 reason = "NestJS upgrade deliberately held by the maintainer. werken declares the peer @nestjs/microservices ^11.0.0, so consumers resolve their own copy and can take the patched >=11.2.5; this repo's 11.1.28 is only a dev/test copy."
 
-# GHSA-c475-qrg2-pj4r — basic-ftp < 6.2.1: quadratic-time CPU denial of service in the
-# Client.list() Unix directory-listing parser.
+# GHSA-3g3m-2fjr-6pw4 — glob 9.0.0–13.0.6: AbortSignal cancellation bypass.
+# GHSA-g3hv-75wg-m249 — minimatch 7.0.0–11.0.0: denial of service via globparts amplification.
+# GHSA-c859-jr93-m5j4 — minimatch 7.4.0–11.0.7: escape() output matches more or less than the input.
 #
-# Dev-only and not reachable from either published package: release-it -> proxy-agent 8.0.2 ->
-# pac-proxy-agent 9.1.0 -> get-uri 8.0.1, which requires basic-ftp ^5.3.1. Every link in that
-# chain is already its latest release, and the fix exists only in basic-ftp 6.x.
+# Suppressed deliberately, on the same basis as the @opentelemetry/core entry above:
 #
-# Revisit when get-uri (or proxy-agent) moves to basic-ftp 6.x.
+#  1. The only copies left are glob 10.5.0 and minimatch 9.0.9, through @google-cloud/pubsub 5.x
+#     -> google-gax 5.0.8 -> rimraf ^5 -> glob ^10 -> minimatch ^9. No 10.x glob or 9.x minimatch
+#     release carries the fixes, and google-gax 5.x never moved off rimraf 5. google-gax 6.x (with
+#     @google-cloud/pubsub 6.x, the held major) drops rimraf entirely.
+#  2. It is not ours to ship: @google-cloud/pubsub is a peerDependency, so this chain sits in the
+#     consumer's tree, and forcing glob or minimatch across a major here would change nothing they
+#     install.
+#  3. It is never loaded. google-gax declares rimraf but none of its code requires it, so glob and
+#     minimatch on this path are installed and never executed.
+#
+# The eslint copies of minimatch were cleared by moving eslint and typescript-eslint to releases on
+# minimatch ^11, so these ignores cover only the pubsub chain. Revisit with the pubsub 6.x hold.
 [[IgnoredVulns]]
-id = "GHSA-c475-qrg2-pj4r"
+id = "GHSA-3g3m-2fjr-6pw4"
 ignoreUntil = 2027-01-31
-reason = "Dev-only transitive via release-it -> proxy-agent -> pac-proxy-agent -> get-uri 8.0.1, which requires basic-ftp ^5.3.1; the fix exists only in 6.x and no upstream release in that chain has moved. Not part of either published package."
+reason = "Only glob 10.5.0 remains, via the peer @google-cloud/pubsub 5.x -> google-gax 5.0.8 -> rimraf 5, which google-gax never loads; no 10.x fix exists, and google-gax 6.x (pubsub 6.x, held) drops rimraf."
+
+[[IgnoredVulns]]
+id = "GHSA-g3hv-75wg-m249"
+ignoreUntil = 2027-01-31
+reason = "Only minimatch 9.0.9 remains, via the peer @google-cloud/pubsub 5.x -> google-gax 5.0.8 -> rimraf 5 -> glob 10, which google-gax never loads; no 9.x fix exists, and google-gax 6.x (pubsub 6.x, held) drops rimraf."
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+ignoreUntil = 2027-01-31
+reason = "Only minimatch 9.0.9 remains, via the peer @google-cloud/pubsub 5.x -> google-gax 5.0.8 -> rimraf 5 -> glob 10, which google-gax never loads; no 9.x fix exists, and google-gax 6.x (pubsub 6.x, held) drops rimraf."
