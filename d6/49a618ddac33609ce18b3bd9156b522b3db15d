@@ -1,0 +1,44 @@
+examples/minimal-consumer/tests/shipment-events.consumer.test.ts
+  s_cb0c73d95ce929::t_04ac9699295d52 78-95
+examples/minimal-consumer/src/main.worker.ts
+  s_cb0c73d95ce929::t_eb2730f59c82b5 12-16,41-44
+  s_cb0c73d95ce929::t_c050af9018a4bd 45-46
+examples/advanced-consumer/src/adapters/inbound/shipment-events.consumer.ts
+  s_cb0c73d95ce929::t_d7e87386a4e429 17-18,20-22,24,26,31-34,36,44-56,60-65,67-76,78
+examples/minimal-consumer/src/adapters/inbound/shipment-events.consumer.ts
+  s_cb0c73d95ce929::t_eb2730f59c82b5 14,27-28,43-49,53,57-58
+  s_cb0c73d95ce929::t_d29445b103ccf7 50-52,54-56
+  s_cb0c73d95ce929::t_ee683a6c8ac42a 59
+examples/minimal-consumer/tests/integration/worker.integration.test.ts
+  s_cb0c73d95ce929::t_eb2730f59c82b5 33-34,40,55,82,87
+examples/advanced-consumer/tests/shipment-events.consumer.test.ts
+  s_cb0c73d95ce929::t_04ac9699295d52 48-64,67,70,74-89,114-129
+  s_cb0c73d95ce929::t_47ee8799ff8a25 130
+examples/advanced-consumer/tests/integration/projection.integration.test.ts
+  s_cb0c73d95ce929::t_d29445b103ccf7 195
+examples/advanced-consumer/README.md
+  s_cb0c73d95ce929::t_d7e87386a4e429 11,31-32
+  s_cb0c73d95ce929::t_d29445b103ccf7 7-10,12
+examples/minimal-consumer/src/worker.module.ts
+  s_cb0c73d95ce929::t_eb2730f59c82b5 8,14-16
+examples/advanced-consumer/src/main.worker.ts
+  s_cb0c73d95ce929::t_d7e87386a4e429 28-33
+README.md
+  s_cb0c73d95ce929::t_cb602395eeb18f 176,286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d649a618ddac33609ce18b3bd9156b522b3db15d",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
