@@ -149,7 +149,27 @@ describe.skipIf(
 
       // One marker per published event proves the SQL store was really written and not bypassed —
       // the publisher sends exactly three, and this subscription carries nothing else.
-      expect(processed, `worker output:\n${output}`).toBe(3);
+      // A decode-stage dead-letter writes no marker and logs nothing on success, so on its own a
+      // shortfall here cannot say whether events were given up on or never arrived. The dead-letter
+      // subscriber can.
+      if (processed < 3) {
+        // Where the worker stalled: rows present but no markers means the marker write hung; no rows
+        // and a waiting query means the projection write is blocked; neither means it never got
+        // past decoding.
+        const rows = (await pool.query<{ n: number }>("SELECT count(*)::int AS n FROM shipment_projection")).rows[0].n;
+        const activity = (
+          await pool.query<{ state: string; wait: string; query: string }>(
+            "SELECT state, coalesce(wait_event_type || ':' || wait_event, '-') AS wait, left(query, 120) AS query " +
+              "FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()",
+          )
+        ).rows.map((r) => `${r.state} ${r.wait} ${r.query}`);
+        expect.fail(
+          `processed ${processed} of 3 events\nworker output:\n${output}\n` +
+            `dead-lettered:\n${deadLettered.join("\n") || "(none)"}\n` +
+            `projection rows: ${rows}\npostgres sessions:\n${activity.join("\n") || "(none)"}`,
+        );
+      }
+      expect(processed).toBe(3);
 
       // Nothing was given up on. A handler that throws TerminalEventError still retires its event
       // and still leaves three markers, two projection rows and s-2 on `ready` — so every other

@@ -68,7 +68,7 @@ de-duplication, tracing, draining — happens around the handler.
 - **Wildcard routing** — exact, suffix wildcard and catch-all patterns with deterministic precedence.
   Ambiguous or unsupported patterns fail at startup, never silently.
 - **OpenTelemetry** — one `CONSUMER` span per message continuing the producer's trace, child spans
-  for decode and handler, and seven metrics including event lateness. Optional peer dependency;
+  for decode and handler, and eight metrics including event lateness. Optional peer dependency;
   degrades to a no-op when absent.
 - **Graceful drain** — on `SIGTERM`, stops taking work, waits out in-flight handlers, then nacks the
   remainder so they are redelivered promptly rather than waiting for the ack deadline to lapse.
@@ -100,6 +100,11 @@ Everything else is optional and degrades sensibly: `ce-datacontenttype` falls ba
 `content-type` attribute, as the CloudEvents Go SDK writes it, and then to `application/json`.
 `ce-time` falls back to the Pub/Sub publish time, and any unrecognised `ce-*` attribute is
 preserved verbatim on `ctx.extensions` rather than dropped.
+
+`ctx.time` is therefore whatever the producer asserted, bounded only by RFC 3339 syntax — any instant
+from year 0000 to 9999 parses. Do not anchor ordering, conflict resolution or retention on it (an
+`updated_at <= ctx.time` guard lets one far-future `ce-time` freeze a row for good). `ctx.publishTime`
+is assigned by Pub/Sub and is the time to trust.
 
 `ctx.extensions` has no prototype. The names come from the producer, so an extension called
 `hasOwnProperty` or `toString` would otherwise shadow the method and throw when your code called it.
@@ -231,7 +236,13 @@ everything in flight during it. Catch `WriterSchemaUnavailableError` to tell the
 Policies are checked at startup. An unknown value (`"acknowledge"`, `"ACK"`) is refused rather than
 treated as dead-letter, and so is a policy set explicitly to `"dead-letter"` with no
 `deadLetterTopic`, since that can only ever nack. The defaults are exempt: without a topic they nack
-by design, and the pipeline logs an error naming the missing topic each time.
+by design, and the pipeline logs an error naming the missing topic each time. A blank
+`deadLetterTopic` (`""`, or whitespace — what a declared-but-empty env var produces) is refused too,
+as is a missing or blank `idempotency.consumer`.
+
+A transport with no `@EventPattern` handler at all also fails startup. That is almost always a
+controller missing from its module's `controllers` array, and left running it would ack and discard
+every message on the subscription under the default `onUnhandledPattern: 'ack'`.
 
 Two orderings in there are deliberate and worth knowing:
 
@@ -355,6 +366,20 @@ new WerkenPubSubTransport({
 `consumer` is part of the key on purpose: two services consuming the same event must each process
 it once, not once between them.
 
+The full key is `(consumer, ce-source, ce-id)`, and the last two are whatever the producer wrote.
+Pub/Sub does not attest who published a message, so **every principal that can publish to a topic
+is fully trusted to choose those values**: one that reuses another producer's `ce-source` and
+`ce-id` can get that producer's real event skipped as a duplicate on every subscription that reads
+the topic. When producers are not mutually trusted, give each its own topic, or scope publish IAM so
+each can only reach its own.
+
+Concurrent deliveries that share a key are also coalesced **in process, whether or not a store is
+configured**: while one delivery of `(consumer, ce-source, ce-id)` is being handled, another arriving
+at the same instance waits for it and takes its outcome, without running the handler. That closes the
+check-then-record window for Pub/Sub's own concurrent redeliveries. It also means a producer that
+reuses a `ce-id` across distinct events — a CloudEvents contract violation — can have the second
+one acked unprocessed if both are in flight together, even with no store at all.
+
 The executor is resolved **per message**, which is what lets you move from Mode A to Mode B later
 without changing anything else.
 
@@ -373,6 +398,9 @@ import { Pool } from "pg";
 import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// Required, not optional: pg emits 'error' when an idle pooled client loses its backend, and with
+// no listener that throws and kills the worker without draining. The pool replaces the client.
+pool.on("error", (error) => console.error("idle Postgres client failed", error));
 
 const executor: SqlExecutor = {
   execute: async (sql, params) => {
@@ -641,8 +669,8 @@ Behaviour that matters:
 - **An unknown revision is normal**, not an error — a producer rolling out ahead of its consumers is
   the expected steady state. Logged at debug.
 - **`strict` covers one failure, not all of them.** It decides what happens when the writer schema
-  cannot be _fetched_ — a Schema Service outage, a client without schema support, a revision that has
-  not propagated. `strict: false` decodes the body as plain JSON in that case, trading correctness
+  cannot be _fetched_ — a Schema Service outage, a timeout, a client without schema support.
+  `strict: false` decodes the body as plain JSON in that case, trading correctness
   for availability. It does **not** loosen anything else: a missing reader type, a definition that is
   not valid Avro, and a writer the reader cannot resolve stay fatal whatever `strict` says, because
   there the schema is known and the message still cannot be read correctly.
@@ -656,10 +684,24 @@ Behaviour that matters:
   `validation.onSchemaUnavailable` (default `nack`) rather than `onDecodeFailure`. Nothing is known
   to be wrong with the message, so redelivering costs a retry while dead-lettering costs a manual
   redrive of everything in flight during the outage.
-- **Schema metadata is all-or-nothing.** Pub/Sub sets the schema name, revision and encoding
-  together or sets none of them, so a partial set is rejected rather than treated as an
+- **A writer schema that does not exist dead-letters.** When the Schema Service answers NOT_FOUND,
+  the reference cannot become valid on redelivery: on a schema-attached topic Pub/Sub validated the
+  message against that revision, so it has been deleted since; on a topic without a schema, Pub/Sub
+  sets no schema attributes, so the reference was forged. It fails as a decode failure and takes
+  `validation.onDecodeFailure` (default `dead-letter`), whatever `strict` says.
+- **Schema metadata is all-or-nothing.** On a schema-attached topic Pub/Sub sets the schema name,
+  revision and encoding together, so a partial set is rejected rather than treated as an
   unschematised topic, and an encoding that is neither `JSON` nor `BINARY` is rejected rather than
   guessed at.
+- **Schema metadata is checked, not trusted.** The `googclient_schema*` attributes are ordinary
+  attributes: on a topic with **no** schema attached, a publisher can set them to anything and
+  Pub/Sub delivers them as sent. So each one must have the shape Pub/Sub gives it — a name of the
+  form `projects/<project>/schemas/<schema>`, a plain revision id, and exactly `JSON` or `BINARY` —
+  and a message that fails is malformed: it takes `validation.onDecodeFailure` (default
+  `dead-letter`), not `onSchemaUnavailable`, since redelivering it can never help.
+- **Match the full schema name in `readerTypeFor`.** A shape check cannot tell a forged but
+  well-formed schema reference from a real one, and the name is what picks the writer schema a body
+  is read against. Look the name up exactly, as above, rather than matching a suffix.
 
 > ⚠️ **Pub/Sub's `JSON` encoding is Avro JSON, not plain JSON.** A nullable union is
 > `{"string":"SCL"}`, not `"SCL"`, and plain JSON is _rejected_ outright by a schema-attached topic.
@@ -1057,15 +1099,16 @@ message.**
 - **An invalid envelope** gets metrics but no span: there is no envelope to trust, so nothing to
   parent a span on. It also shows up in the logs and, by default, in the dead-letter topic.
 
-| Metric                     | Type            | Labels                  |
-| -------------------------- | --------------- | ----------------------- |
-| `werken.messages.received` | counter         | `route`, `subscription` |
-| `werken.messages.outcome`  | counter         | `route`, `outcome`      |
-| `werken.handler.duration`  | histogram       | `route`                 |
-| `werken.decode.failures`   | counter         | `route`, `reason`       |
-| `werken.schema.cache`      | counter         | `result`                |
-| `werken.messages.inflight` | up-down counter | `subscription`          |
-| `werken.event.lateness`    | histogram       | `route`                 |
+| Metric                          | Type            | Labels                  |
+| ------------------------------- | --------------- | ----------------------- |
+| `werken.messages.received`      | counter         | `route`, `subscription` |
+| `werken.messages.outcome`       | counter         | `route`, `outcome`      |
+| `werken.handler.duration`       | histogram       | `route`                 |
+| `werken.decode.failures`        | counter         | `route`, `reason`       |
+| `werken.schema.cache`           | counter         | `result`                |
+| `werken.messages.inflight`      | up-down counter | `subscription`          |
+| `werken.event.lateness`         | histogram       | `route`                 |
+| `werken.event.lateness.skipped` | counter         | `route`, `reason`       |
 
 ### Why `route` and not `ce-type`
 
@@ -1084,7 +1127,10 @@ and priced accordingly.
 
 `werken.event.lateness` (`now - ce-time`, in seconds) is deliberately included: for events that
 routinely arrive long after they happened, the distribution of lateness is an operational signal in
-its own right, not just a debugging aid.
+its own right, not just a debugging aid. `ce-time` is the producer's claim, though, and only its
+format is checked, so a lateness below zero or above 31 days (Pub/Sub's maximum retention) is left
+out of the histogram — one wrong clock would otherwise skew it for good — and counted on
+`werken.event.lateness.skipped` instead, with `reason` `future` or `too_old`.
 
 Every pipeline log line carries `ce-id`, `ce-type`, `ce-source`, `ce-subject`, `deliveryAttempt` and
 `messageId` as embedded JSON, which Cloud Logging parses into queryable fields.

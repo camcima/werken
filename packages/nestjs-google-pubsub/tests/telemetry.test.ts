@@ -220,6 +220,37 @@ describe("metrics", () => {
     expect(metric?.dataPoints[0].value).toMatchObject({ sum: 30 });
   });
 
+  // ce-time is producer-asserted and only format-checked: any instant from year 0000 to 9999 parses.
+  // One message from a broken or hostile clock used to move the histogram's sum by millennia, which
+  // ruins every mean and percentile an alert reads for that route, for as long as the series lives.
+  test.each([
+    ["a second in the future", "future", new Date("2026-08-02T15:00:31.000Z")],
+    ["year 9999", "future", new Date("9999-12-31T23:59:59.000Z")],
+    ["year 0001", "too_old", new Date("0001-01-01T00:00:00.000Z")],
+    ["two months ago", "too_old", new Date("2026-06-01T00:00:00.000Z")],
+  ])("skips a ce-time from %s and counts it as %s", async (_label, reason, occurredAt) => {
+    const t = telemetry();
+    t.recordLateness(ROUTE, occurredAt, new Date("2026-08-02T15:00:30.000Z"));
+
+    const metrics = await collect();
+    const lateness = metrics("werken.event.lateness");
+    expect(lateness?.dataPoints ?? []).toHaveLength(0);
+    const skipped = metrics("werken.event.lateness.skipped");
+    expect(skipped?.dataPoints).toHaveLength(1);
+    expect(skipped?.dataPoints[0].attributes).toEqual({ route: ROUTE, reason });
+    expect(skipped?.dataPoints[0].value).toBe(1);
+  });
+
+  test("still records a lateness just inside the maximum", async () => {
+    const t = telemetry();
+    const now = new Date("2026-08-02T15:00:30.000Z");
+    const thirtyDays = 30 * 24 * 60 * 60;
+    t.recordLateness(ROUTE, new Date(now.getTime() - thirtyDays * 1000), now);
+
+    const metric = (await collect())("werken.event.lateness");
+    expect(metric?.dataPoints[0].value).toMatchObject({ sum: thirtyDays });
+  });
+
   test("counts decode failures with a reason", async () => {
     const t = telemetry();
     t.recordDecodeFailure(envelope.type, "schema-unavailable");

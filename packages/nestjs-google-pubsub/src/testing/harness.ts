@@ -170,32 +170,50 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
   }
   const moduleRef = await builder.compile();
 
-  const transport = new WerkenPubSubTransport({
-    projectId: "werken-harness",
-    subscription: "werken-harness-subscription",
-    // A topic name is always configured so dead-lettering is exercised by default; assertions read
-    // harness.deadLettered rather than a real broker.
-    deadLetterTopic: "werken-harness-dead-letters",
-    validation: options.validation,
-    onUnhandledPattern: options.onUnhandledPattern,
-    idempotency: {
-      // Given the harness clock, so a test can advance time past the TTL and watch a marker expire.
-      // Spread last so overriding just `ttlMs` or `consumer` keeps this store rather than silently
-      // dropping to the no-op one and disabling de-duplication. Left out when the caller brings
-      // either port of their own: the transport refuses a store and an executor together.
-      ...(options.idempotency?.store === undefined && options.idempotency?.executor === undefined
-        ? { store: new InMemoryIdempotencyStore({ now: () => now().getTime() }) }
-        : {}),
-      consumer: "werken-harness",
-      ...options.idempotency,
-    },
-    createClient: () => client,
-  });
+  // Everything past compile() is guarded. A harness that fails to start never reaches the caller,
+  // so nothing else could close the module it had already initialised: its onModuleDestroy hooks
+  // would never run, and whatever pools or timers its providers hold would outlive the test.
+  let transport: WerkenPubSubTransport;
+  let app: INestMicroservice | undefined;
+  try {
+    transport = new WerkenPubSubTransport({
+      projectId: "werken-harness",
+      subscription: "werken-harness-subscription",
+      // A topic name is always configured so dead-lettering is exercised by default; assertions
+      // read harness.deadLettered rather than a real broker.
+      deadLetterTopic: "werken-harness-dead-letters",
+      validation: options.validation,
+      onUnhandledPattern: options.onUnhandledPattern,
+      idempotency: {
+        ...options.idempotency,
+        // Both defaults are applied after the spread, by value. The spread copies an explicitly
+        // undefined key as well as a set one, so `store: undefined` would otherwise replace the
+        // default store and silently drop to the no-op one, disabling de-duplication, and
+        // `consumer: undefined` would erase the harness's own. The store is given the harness clock,
+        // so a test can advance time past the TTL and watch a marker expire, and is left out when
+        // the caller brings either port of their own: the transport refuses a store and an
+        // executor together.
+        ...(options.idempotency?.store === undefined && options.idempotency?.executor === undefined
+          ? { store: new InMemoryIdempotencyStore({ now: () => now().getTime() }) }
+          : {}),
+        consumer: options.idempotency?.consumer ?? "werken-harness",
+      },
+      createClient: () => client,
+    });
 
-  // Going through a real microservice is what makes the harness faithful: Nest discovers
-  // @EventPattern handlers and resolves @Payload/@Ctx exactly as it would in production.
-  const app: INestMicroservice = moduleRef.createNestMicroservice({ strategy: transport });
-  await app.listen();
+    // Going through a real microservice is what makes the harness faithful: Nest discovers
+    // @EventPattern handlers and resolves @Payload/@Ctx exactly as it would in production.
+    app = moduleRef.createNestMicroservice({ strategy: transport });
+    await app.listen();
+  } catch (error) {
+    try {
+      await (app === undefined ? moduleRef.close() : app.close());
+    } catch {
+      /* the startup error is the one worth reporting; a close failure would bury it */
+    }
+    throw error;
+  }
+  const started: INestMicroservice = app;
 
   let sequence = 0;
   let stopped: "drained" | "closed" | undefined;
@@ -282,7 +300,7 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
 
     async close() {
       stopped ??= "closed";
-      await app.close();
+      await started.close();
     },
   };
 }

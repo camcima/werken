@@ -167,24 +167,61 @@ function assertIdentifier(name: string): string {
 
 export interface InMemoryIdempotencyStoreOptions {
   now?: () => number;
+  /**
+   * Optional LRU hard cap on the number of markers held. Unset by default.
+   *
+   * Expired markers are swept automatically, so without a cap the store holds only markers that are
+   * still live. What a cap adds is a ceiling on the live set itself — against a producer emitting
+   * unique ids at volume within one TTL — and the price is that evicting a live marker processes a
+   * later duplicate of that event again. Opt-in for that reason: only the caller knows which failure
+   * is worse. If you set it, size it above the number of distinct events seen within one TTL.
+   */
+  maxEntries?: number;
 }
+
+/** Below this size an automatic sweep is not worth a pass over the map. */
+const MIN_SWEEP_SIZE = 1_024;
 
 /**
  * Process-local store. Useful for tests and single-instance consumers; it cannot de-duplicate
  * across replicas, so it is not a production answer for a scaled-out worker pool.
+ *
+ * Memory is bounded by the live set: expired markers are swept as the store grows, and a live marker
+ * is never dropped unless `maxEntries` is set. Within one TTL the live set itself is unbounded,
+ * exactly as a SQL table would be; see `maxEntries` for the trade-off of capping it.
  */
 export class InMemoryIdempotencyStore implements IdempotencyStore {
   private readonly seen = new Map<string, number>();
   private readonly now: () => number;
+  private readonly maxEntries: number;
+  /**
+   * The size at which the next automatic sweep runs. Doubled from the post-sweep size each time, so
+   * a sweep — a full pass over the map — is paid for by at least as many inserts as it visits, and
+   * recording stays O(1) amortised however large the store gets.
+   */
+  private sweepAt = MIN_SWEEP_SIZE;
 
   constructor(options: InMemoryIdempotencyStoreOptions = {}) {
     this.now = options.now ?? Date.now;
+    const maxEntries = options.maxEntries;
+    if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries <= 0)) {
+      throw new Error(`werken: maxEntries must be a positive integer, got ${JSON.stringify(maxEntries)}`);
+    }
+    this.maxEntries = maxEntries ?? Number.POSITIVE_INFINITY;
   }
 
   async tryRecord(key: IdempotencyKey, ttlMs: number): Promise<boolean> {
     const id = idempotencyKeyToString(key);
     if (this.isLive(id)) return false;
     this.seen.set(id, this.now() + ttlMs);
+    // Expiry is otherwise lazy — a marker leaves only when its own key is looked up again — so
+    // without this a long-lived process would keep every marker it ever wrote, live or not.
+    if (this.seen.size >= this.sweepAt) this.prune();
+    while (this.seen.size > this.maxEntries) {
+      const oldest = this.seen.keys().next();
+      if (oldest.done === true) break;
+      this.seen.delete(oldest.value);
+    }
     return true;
   }
 
@@ -192,7 +229,10 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     return this.isLive(idempotencyKeyToString(key));
   }
 
-  /** Drops expired entries. Call periodically if the process is long-lived. */
+  /**
+   * Drops expired entries now. The store also does this on its own as it grows, so calling it is
+   * only ever an early release of memory, never a requirement.
+   */
   prune(): number {
     const now = this.now();
     let removed = 0;
@@ -202,6 +242,7 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
         removed++;
       }
     }
+    this.sweepAt = Math.max(MIN_SWEEP_SIZE, this.seen.size * 2);
     return removed;
   }
 
@@ -212,6 +253,10 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
       this.seen.delete(id);
       return false;
     }
+    // Re-inserted to mark it most recently used; Map preserves insertion order, so eviction takes
+    // the key that has gone longest without being seen.
+    this.seen.delete(id);
+    this.seen.set(id, expiresAt);
     return true;
   }
 }
@@ -221,6 +266,12 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
  *
  * It warns loudly at construction rather than silently doing nothing, because the failure mode —
  * duplicate side effects under redelivery — is invisible until it has already happened.
+ *
+ * "Every message is treated as new" describes this store, not the whole pipeline. The pipeline
+ * still coalesces concurrent deliveries that share a `(consumer, ce-source, ce-id)` key in-process:
+ * while one is being handled, another arriving at the same instance takes its outcome without
+ * running the handler. Sequential redeliveries are reprocessed; overlapping ones are not, and a
+ * producer reusing a `ce-id` across distinct events can have the second acked unprocessed.
  */
 export class NoopIdempotencyStore implements IdempotencyStore {
   constructor(logger: Pick<Console, "warn"> = console) {

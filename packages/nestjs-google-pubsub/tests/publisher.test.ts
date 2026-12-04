@@ -878,6 +878,37 @@ describe("payload encoding", () => {
 
     await expect(publisher.publish({ type: TYPE, data: {} })).rejects.toThrow(/datacontenttype/);
   });
+
+  // `\s*` before the parameters also matched a trailing newline, so a media type read from a file
+  // or env var with its line ending reached the wire as ce-datacontenttype — while the same value
+  // with a parameter was refused, because `.` stops at a newline.
+  test.each([
+    ["application/json\n"],
+    ["application/json\r\n"],
+    ["application/json \t\r\n"],
+    ["application/json "],
+    [" application/json"],
+    ["application/json;charset=utf-8\n"],
+    ["application/json\n;charset=utf-8"],
+  ])("rejects a media type with surrounding whitespace or a line break: %j", async (datacontenttype) => {
+    const { publisher, published } = publisherWith({ encode: () => ({ data: Buffer.from("x"), datacontenttype }) });
+
+    await expect(publisher.publish({ type: TYPE, data: {} })).rejects.toThrow(/datacontenttype/);
+    expect(published).toEqual([]);
+  });
+
+  test.each([["application/json"], ["application/json; charset=utf-8"], ["application/json \t;charset=utf-8"]])(
+    "still accepts %j",
+    async (datacontenttype) => {
+      const { publisher, published } = publisherWith({
+        encode: () => ({ data: Buffer.from("x"), datacontenttype }),
+      });
+
+      await publisher.publish({ type: TYPE, data: {} });
+
+      expect(published[0].attributes["ce-datacontenttype"]).toBe(datacontenttype);
+    },
+  );
 });
 
 /**

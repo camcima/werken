@@ -4,6 +4,20 @@ import { TerminalEventError } from "@werken/nestjs-google-pubsub";
 import type { CloudEventContext } from "@werken/nestjs-google-pubsub";
 import { ShipmentProjection } from "../../domain/ports.js";
 
+/**
+ * How far an event's `ce-time` may run ahead of the broker-assigned publish time before it is
+ * refused.
+ *
+ * The projection keeps whichever row carries the latest event time, and `ce-time` is set by the
+ * producer. One event stamped far in the future — a producer with a skewed clock or a timezone bug,
+ * or a deliberately poisoned message — would otherwise win that comparison against every later
+ * event for the shipment, freezing the row with nothing reporting it. The publish time is assigned
+ * by Pub/Sub, so the producer cannot move it; an event cannot genuinely have occurred after it was
+ * published. Five minutes absorbs ordinary clock drift between the producer and the broker without
+ * leaving room to pin a row for longer than that.
+ */
+const MAX_EVENT_TIME_SKEW_MS = 5 * 60_000;
+
 interface ShipmentEventV1 {
   readonly shipmentId?: string;
   readonly carrier?: string | null;
@@ -24,7 +38,7 @@ export class ShipmentEventsConsumer {
       shipmentId: event.shipmentId,
       status: "ready",
       carrier: event.carrier ?? undefined,
-      occurredAt: ctx.time,
+      occurredAt: requirePlausibleEventTime(ctx),
     });
   }
 
@@ -38,7 +52,7 @@ export class ShipmentEventsConsumer {
       // Deliberately erases the carrier (the projection writes it as NULL): a cancelled shipment
       // has no carrier handling it, and leaving the old one there reads as though it still does.
       carrier: undefined,
-      occurredAt: ctx.time,
+      occurredAt: requirePlausibleEventTime(ctx),
     });
   }
 
@@ -76,4 +90,22 @@ function requireShipmentEvent(data: unknown): ShipmentEventV1 & { shipmentId: st
     throw new TerminalEventError("payload carrier is not a string", { received: typeof carrier });
   }
   return { shipmentId, carrier };
+}
+
+/**
+ * Terminal, not transient: the timestamp is part of the message, so a redelivery carries the same
+ * one and would be refused again. Dead-lettered rather than clamped to the publish time, because a
+ * producer stamping the future is a defect someone needs to see, and an event projected at a time it
+ * never claimed would hide it.
+ */
+function requirePlausibleEventTime(ctx: CloudEventContext): Date {
+  const aheadMs = ctx.time.getTime() - ctx.publishTime.getTime();
+  if (aheadMs > MAX_EVENT_TIME_SKEW_MS) {
+    throw new TerminalEventError("event time is ahead of its publish time", {
+      time: ctx.time.toISOString(),
+      publishTime: ctx.publishTime.toISOString(),
+      maxSkewMs: MAX_EVENT_TIME_SKEW_MS,
+    });
+  }
+  return ctx.time;
 }

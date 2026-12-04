@@ -26,11 +26,12 @@ describe("shipment events consumer", () => {
     await harness?.close();
   });
 
-  const start = async () => {
+  const start = async (now?: () => Date) => {
     projection = new RecordingProjection();
     harness = await createWerkenTestHarness({
       module: WorkerModule,
       overrides: [{ provide: ShipmentProjection, useValue: projection }],
+      now,
     });
   };
 
@@ -127,5 +128,56 @@ describe("shipment events consumer", () => {
     expect(projection.applied).toHaveLength(0);
     expect(harness.deadLettered).toHaveLength(1);
     expect(harness.nacked).toHaveLength(0);
+  });
+
+  // The projection keeps the row with the latest event time, so one ce-time stamped far ahead —
+  // a skewed producer clock, or a deliberately poisoned event — would pin a row for good: every
+  // later event for that shipment is "older" and skipped without an error. The broker-assigned
+  // publish time is the reference the producer cannot move.
+  describe("event time ahead of the publish time", () => {
+    const publishedAt = new Date("2026-08-01T09:30:00.000Z");
+    const minutesAfterPublish = (minutes: number) => new Date(publishedAt.getTime() + minutes * 60_000);
+
+    test.each(["com.example.shipment.ready.v1", "com.example.shipment.cancelled.v1"])(
+      "dead-letters %s stamped far in the future instead of projecting it",
+      async (type) => {
+        await start(() => publishedAt);
+
+        await harness.emit(
+          type,
+          { shipmentId: "s-1", carrier: "dhl" },
+          { subject: "s-1", time: minutesAfterPublish(60) },
+        );
+
+        expect(projection.applied).toHaveLength(0);
+        expect(harness.deadLettered).toHaveLength(1);
+        expect(harness.deadLettered[0].reason).toMatch(/ahead of its publish time/);
+        expect(harness.nacked).toHaveLength(0);
+      },
+    );
+
+    test("dead-letters a year-9999 event time", async () => {
+      await start(() => publishedAt);
+
+      await harness.emit(
+        "com.example.shipment.ready.v1",
+        { shipmentId: "s-1", carrier: "dhl" },
+        { subject: "s-1", time: new Date("9999-12-31T23:59:59Z") },
+      );
+
+      expect(projection.applied).toHaveLength(0);
+      expect(harness.deadLettered).toHaveLength(1);
+    });
+
+    // Ordinary clock drift between producer and broker must not dead-letter good events.
+    test("projects an event within the tolerated skew, keeping its own time", async () => {
+      await start(() => publishedAt);
+      const occurredAt = minutesAfterPublish(1);
+
+      await harness.emit("com.example.shipment.ready.v1", { shipmentId: "s-1", carrier: "dhl" }, { time: occurredAt });
+
+      expect(projection.applied).toEqual([{ shipmentId: "s-1", status: "ready", carrier: "dhl", occurredAt }]);
+      expect(harness.deadLettered).toHaveLength(0);
+    });
   });
 });

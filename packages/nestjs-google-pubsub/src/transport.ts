@@ -45,6 +45,13 @@ export class WerkenPubSubTransport
   private subscription?: SubscriptionLike;
   /** In-flight handlers, so shutdown can wait for them rather than cutting them off. */
   private readonly inFlight = new Map<IncomingMessage, Promise<void>>();
+  /**
+   * Messages this transport has already acked or nacked. Membership of `inFlight` cannot answer
+   * that: a message stays in it until handleMessage's finally, so anything that throws between the
+   * settle and that point would otherwise be "recovered" by nacking work that already succeeded.
+   * Weak, so a settled message is not kept alive by having been recorded here.
+   */
+  private readonly settled = new WeakSet<IncomingMessage>();
   private draining = false;
   /** The in-progress drain, so every later close() awaits it rather than reporting a false finish. */
   private closing?: Promise<void>;
@@ -126,7 +133,13 @@ export class WerkenPubSubTransport
       telemetry: this.telemetry,
       validation: this.options.validation,
       onUnhandledPattern: this.options.onUnhandledPattern,
-      logger: { warn: (m) => this.logger.warn(m), error: (m) => this.logger.error(m) },
+      // debug included: a skipped duplicate is acked without running the handler, and its debug
+      // line is the only trace that leaves in the logs.
+      logger: {
+        debug: (m) => this.logger.debug?.(m),
+        warn: (m) => this.logger.warn(m),
+        error: (m) => this.logger.error(m),
+      },
     });
   }
 
@@ -167,6 +180,20 @@ export class WerkenPubSubTransport
           `${JSON.stringify(subscriptionName)}` +
           (deadLetterTopic === undefined ? "" : ` and dead-lettering to ${JSON.stringify(deadLetterTopic)}`) +
           ". This is a development-only affordance; unset it in production.",
+      );
+    }
+
+    // A controller missing from its module's `controllers` array registers nothing, and Nest says
+    // nothing about it. With no handler every message is unhandled, which the default 'ack' policy
+    // turns into a worker that reports healthy while it drains the whole subscription. The
+    // ignore-unknown-types default exists for a consumer that handles *some* of a topic's types;
+    // one that handles none of them is a wiring mistake, and is refused like every other handler
+    // that would never run.
+    if (this.getHandlers().size === 0) {
+      throw new Error(
+        "werken: no @EventPattern handler was discovered, so every message would be unhandled. " +
+          "Check that the controller declaring the handlers is listed in its module's `controllers` " +
+          "(not `providers`), and that the module is imported by the one passed to createMicroservice().",
       );
     }
 
@@ -320,6 +347,7 @@ export class WerkenPubSubTransport
     //    lapse silently, and nacking is the only outcome that cannot ack unprocessed work.
     let nacked = 0;
     for (const message of this.inFlight.keys()) {
+      this.settled.add(message);
       try {
         message.nack();
         nacked++;
@@ -438,15 +466,22 @@ export class WerkenPubSubTransport
    * a second throw here would put us back where we started — with the message abandoned.
    */
   private abandonMessage(message: IncomingMessage, error: unknown): void {
+    // The drain nacks what is still running when it times out and then forgets it. Settling again
+    // would race the redelivery that is already under way. A message processTraced already settled
+    // is finished too: what failed came after the ack, and nacking it now would redeliver work that
+    // succeeded wherever the message type does not itself ignore a second settle.
+    const unsettled = this.inFlight.has(message) && !this.settled.has(message);
+
     try {
-      this.logger.error(`werken: pipeline failed for ${message.id}: ${asMessage(error)} — nacking`);
+      this.logger.error(
+        `werken: pipeline failed for ${message.id}: ${asMessage(error)}` +
+          (unsettled ? " — nacking" : " — already settled, leaving it"),
+      );
     } catch {
       /* the logger is a candidate for having thrown above; there is nowhere left to report this */
     }
 
-    // The drain nacks what is still running when it times out and then forgets it. Settling again
-    // would race the redelivery that is already under way.
-    if (!this.inFlight.has(message)) return;
+    if (!unsettled) return;
     try {
       message.nack();
     } catch {
@@ -478,6 +513,9 @@ export class WerkenPubSubTransport
     // 'dead-letter' means the copy is already safely on the dead-letter topic, so the original can
     // be acked. A failed dead-letter publish comes back as 'nack' instead.
     const acking = outcome === "ack" || outcome === "dead-letter";
+    // Marked before the attempt: a settle that throws has still been tried, and the subscriber that
+    // refused it is gone, so a second attempt from abandonMessage could only throw again.
+    this.settled.add(message);
     try {
       if (acking) {
         message.ack();
@@ -492,9 +530,25 @@ export class WerkenPubSubTransport
     }
   }
 
+  /**
+   * Invokes the consumer's listeners, each guarded on its own.
+   *
+   * They are caller code, and the call sites cannot absorb a throw: 'error' is emitted from inside
+   * the SDK's own event listener, where an exception becomes uncaught and takes the worker down,
+   * and 'close' from the end of drain(), where it would reject the memoised close() for every later
+   * caller. One bad listener also must not stop the others from hearing the event.
+   */
   private emit<K extends keyof WerkenTransportEvents>(event: K, ...args: unknown[]): void {
     for (const listener of this.listeners.get(event) ?? []) {
-      listener(...args);
+      try {
+        listener(...args);
+      } catch (error) {
+        try {
+          this.logger.error(`werken: a '${event}' listener threw: ${asMessage(error)}`);
+        } catch {
+          /* the logger is caller-supplied too; there is nowhere left to report this */
+        }
+      }
     }
   }
 }

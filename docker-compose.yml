@@ -7,10 +7,14 @@
 # Images and settings mirror .github/workflows/ci.yml so a local run and CI agree. No GCP project
 # or credentials are needed: the emulator supports schemas, which is the only reason the schema
 # tests can run without a real Pub/Sub.
+#
+# Images are pinned by digest, with the tag as a comment, for the same reason the actions in ci.yml
+# are pinned by SHA: a moved tag would otherwise change what runs without any change here. Bump
+# both files together.
 
 services:
   pubsub:
-    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:17b4e7f940db19984c051a321c32f57bf679cb7148835fd16ddc7ce2908a70d8 # emulators
     command: gcloud beta emulators pubsub start --project=werken-dev --host-port=0.0.0.0:8085
     ports:
       - "8085:8085"
@@ -22,7 +26,7 @@ services:
       retries: 20
 
   postgres:
-    image: postgres:16
+    image: postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: werken_test

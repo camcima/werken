@@ -1,4 +1,5 @@
 import avro from "avsc";
+import { escapeControlCharacters } from "../logging.js";
 import { SchemaRevisionCache } from "./cache.js";
 
 /** Schema metadata Pub/Sub attaches to a message. See `SCHEMA_ATTRIBUTES` for the wire names. */
@@ -40,6 +41,40 @@ export interface AvroCodecOptions {
   onCacheResult?: (result: "hit" | "miss") => void;
 }
 
+/** One revision of one schema, as Pub/Sub names it on a message. */
+export interface SchemaRevisionRef {
+  readonly name: string;
+  readonly revision: string;
+}
+
+/**
+ * The cache key for a schema revision.
+ *
+ * JSON rather than `name@revision`: joining the two with a delimiter is not injective once either
+ * half can contain it, and these values come off the message. `{name: "a@b", revision: "c"}` and
+ * `{name: "a", revision: "b@c"}` would share a key and so a cached writer type. Schema metadata is
+ * shape-checked before it gets here, but the key should not depend on that check to be correct.
+ */
+export function schemaRevisionKey(ref: SchemaRevisionRef): string {
+  return JSON.stringify([ref.name, ref.revision]);
+}
+
+/**
+ * The `name@revisionId` form the Schema Service accepts, built only at that boundary and in text
+ * meant for people. It is never parsed back into its halves.
+ */
+function revisionQualifiedName(ref: SchemaRevisionRef): string {
+  return `${ref.name}@${ref.revision}`;
+}
+
+/**
+ * The same, for log lines and error messages. These values come off the message, and a raw newline
+ * in a log line lets a producer forge whole records; see `escapeControlCharacters`.
+ */
+function describeRevision(ref: SchemaRevisionRef): string {
+  return escapeControlCharacters(revisionQualifiedName(ref));
+}
+
 /** The writer and reader types plus the resolver that reads writer bytes into the reader's shape. */
 interface ResolvedSchema {
   writerType: avro.Type;
@@ -48,13 +83,14 @@ interface ResolvedSchema {
 }
 
 export class AvroCodec {
-  private readonly cache: SchemaRevisionCache<ResolvedSchema>;
+  private readonly cache: SchemaRevisionCache<ResolvedSchema, SchemaRevisionRef>;
   private readonly strict: boolean;
 
   constructor(private readonly options: AvroCodecOptions) {
     this.strict = options.strict ?? true;
-    this.cache = new SchemaRevisionCache<ResolvedSchema>({
-      fetch: (revisionQualifiedName) => this.resolve(revisionQualifiedName),
+    this.cache = new SchemaRevisionCache<ResolvedSchema, SchemaRevisionRef>({
+      fetch: (ref) => this.resolve(ref),
+      keyOf: schemaRevisionKey,
       maxEntries: options.maxCachedRevisions,
       ttlMs: options.cacheTtlMs,
       now: options.now,
@@ -70,10 +106,11 @@ export class AvroCodec {
       return parsePlainJson(body);
     }
 
-    const key = `${schema.name}@${schema.revision}`;
+    const ref: SchemaRevisionRef = { name: schema.name, revision: schema.revision };
+    const described = describeRevision(ref);
     let resolved: ResolvedSchema;
     try {
-      resolved = await this.cache.get(key);
+      resolved = await this.cache.get(ref);
     } catch (error) {
       // `strict` governs exactly one failure: the writer schema could not be fetched, which is an
       // availability problem. A missing reader type, a definition that is not valid Avro, and a
@@ -92,9 +129,9 @@ export class AvroCodec {
         // different responses.
         throw error instanceof SchemaDecodeError
           ? error
-          : new SchemaDecodeError(`could not resolve writer schema ${key}: ${asMessage(error)}`, error);
+          : new SchemaDecodeError(`could not resolve writer schema ${described}: ${asMessage(error)}`, error);
       }
-      this.options.logger?.warn(`werken: falling back to plain JSON for ${key}: ${asMessage(error)}`);
+      this.options.logger?.warn(`werken: falling back to plain JSON for ${described}: ${asMessage(error)}`);
       return parsePlainJson(body);
     }
 
@@ -108,28 +145,38 @@ export class AvroCodec {
       }
       return readThroughResolver(resolved, body);
     } catch (error) {
-      throw new SchemaDecodeError(`could not decode message against ${key}`, error);
+      throw new SchemaDecodeError(`could not decode message against ${described}`, error);
     }
   }
 
-  private async resolve(revisionQualifiedName: string): Promise<ResolvedSchema> {
-    const schemaName = revisionQualifiedName.split("@")[0];
-    const readerType = this.options.readerTypeFor(schemaName);
+  private async resolve(ref: SchemaRevisionRef): Promise<ResolvedSchema> {
+    const readerType = this.options.readerTypeFor(ref.name);
     if (readerType === undefined) {
-      throw new SchemaDecodeError(`no reader type registered for schema ${schemaName}`);
+      throw new SchemaDecodeError(`no reader type registered for schema ${escapeControlCharacters(ref.name)}`);
     }
 
     // An unknown revision is the normal steady state while a producer rolls out ahead of its
     // consumers, so this is debug rather than warn.
-    this.options.logger?.debug(`werken: resolving writer schema ${revisionQualifiedName}`);
+    this.options.logger?.debug(`werken: resolving writer schema ${describeRevision(ref)}`);
 
     let definition: string;
     try {
-      definition = await this.options.fetchWriterSchema(revisionQualifiedName);
+      definition = await this.options.fetchWriterSchema(revisionQualifiedName(ref));
     } catch (error) {
+      // NOT_FOUND is an answer, not an outage. On a topic with a schema, Pub/Sub validated the
+      // message against this exact revision and overwrites any publisher-supplied reference (verified
+      // against the emulator), so a missing revision has been deleted since. On a topic without one,
+      // Pub/Sub sets no schema attributes at all, so the reference was forged. Neither becomes
+      // readable on redelivery: it is a decode failure, not a reason to nack forever.
+      if (isNotFound(error)) {
+        throw new SchemaDecodeError(
+          `writer schema ${escapeControlCharacters(describeRevision(ref))} does not exist`,
+          error,
+        );
+      }
       // Marked, so decode() can tell this apart from everything else that can go wrong here. It is
       // the only failure `strict: false` is allowed to fall back on.
-      throw new WriterSchemaUnavailableError(revisionQualifiedName, error);
+      throw new WriterSchemaUnavailableError(describeRevision(ref), error);
     }
 
     const writerType = avro.Type.forSchema(JSON.parse(definition) as avro.Schema);
@@ -138,9 +185,10 @@ export class AvroCodec {
 }
 
 /**
- * The writer schema could not be fetched: a Schema Service outage, a client without schema support,
- * or a revision that has not propagated yet. An availability problem rather than evidence that the
- * message cannot be read, which is why it is the one case `strict: false` may fall back on.
+ * The writer schema could not be fetched: a Schema Service outage, a timeout, a permission problem,
+ * or a client without schema support. An availability problem rather than evidence that the message
+ * cannot be read, which is why it is the one case `strict: false` may fall back on. A revision the
+ * Schema Service reports as NOT_FOUND is not this: it fails as a plain SchemaDecodeError.
  *
  * Exported because the distinction outlives this module: `MessagePipeline` routes it through
  * `validation.onSchemaUnavailable` (default nack) rather than `onDecodeFailure`, since redelivering
@@ -154,13 +202,28 @@ export class WriterSchemaUnavailableError extends SchemaDecodeError {
 }
 
 /**
- * Sorts the `googclient_*` attributes into "no schema attached" or a complete, usable set.
+ * Sorts the `googclient_*` attributes into "no schema attached" or a complete, well-formed set.
  *
- * Verified against the emulator: Pub/Sub sets the schema name, revision and encoding together for
- * both JSON and BINARY topics, or sets none of them. A publisher cannot forge them either, since
- * Pub/Sub reserves attribute keys beginning with `goog`. So a partial set does not mean an
- * unschematised topic — it means metadata that cannot be trusted, and picking a decoder on a guess
- * is how a message gets read against the wrong shape.
+ * These attributes are not trustworthy on their own. Pub/Sub reserves the `goog` prefix for topic
+ * and subscription names, not for attribute keys, and the emulator confirms a publisher can set
+ * them: on a topic with no schema they arrive exactly as sent, `@`, newlines and all (see
+ * schema-forged-attributes.integration.test.ts). Only on a schema-attached topic does Pub/Sub
+ * overwrite them with the real metadata, setting all three together.
+ *
+ * So two checks run before anything is built from them. A partial set does not mean an
+ * unschematised topic — it means metadata that did not come from Pub/Sub's schema support, and
+ * picking a decoder on a guess is how a message gets read against the wrong shape. And each value
+ * must have the shape Pub/Sub gives it, so a forged value cannot smuggle a delimiter into the
+ * revision-qualified name sent to the Schema Service or a control character into a log line.
+ *
+ * Both failures are a plain SchemaDecodeError, deliberately not WriterSchemaUnavailableError. The
+ * message itself is malformed and will be malformed on every redelivery, so it belongs with
+ * onDecodeFailure (dead-letter by default); onSchemaUnavailable defaults to nack, which would
+ * redeliver it forever.
+ *
+ * What a shape check cannot do is tell a forged but well-formed reference from a real one. That
+ * still resolves against the Schema Service and fails or succeeds there, which is why a
+ * `readerTypeFor` should match the full schema name it expects rather than a suffix.
  */
 function classifySchemaMeta(
   meta: SchemaMessageMeta,
@@ -171,19 +234,48 @@ function classifySchemaMeta(
 
   if (isBlank(name) || isBlank(revision) || isBlank(encoding)) {
     throw new SchemaDecodeError(
-      `incomplete schema metadata (name=${JSON.stringify(name)}, revision=${JSON.stringify(revision)}, ` +
-        `encoding=${JSON.stringify(encoding)}): Pub/Sub sets all three together, so a partial set ` +
+      `incomplete schema metadata (name=${quote(name)}, revision=${quote(revision)}, ` +
+        `encoding=${quote(encoding)}): Pub/Sub sets all three together, so a partial set ` +
         "cannot be decoded safely",
     );
   }
 
-  const normalised = encoding.toUpperCase();
-  if (normalised !== "JSON" && normalised !== "BINARY") {
-    // Previously anything that was not JSON took the binary branch, so a typo or a future encoding
-    // would be decoded as Avro binary rather than reported.
-    throw new SchemaDecodeError(`unsupported schema encoding ${JSON.stringify(encoding)}: expected JSON or BINARY`);
+  // Exact, not case-folded: Pub/Sub sends these upper-case, so any other spelling did not come from
+  // it. Previously anything that was not JSON took the binary branch, so a typo or a future encoding
+  // would be decoded as Avro binary rather than reported.
+  if (encoding !== "JSON" && encoding !== "BINARY") {
+    throw new SchemaDecodeError(`unsupported schema encoding ${quote(encoding)}: expected JSON or BINARY`);
   }
-  return { name, revision, encoding: normalised };
+  if (!SCHEMA_NAME.test(name)) {
+    throw new SchemaDecodeError(`malformed schema name ${quote(name)}: expected projects/<project>/schemas/<schema>`);
+  }
+  if (!SCHEMA_REVISION.test(revision)) {
+    throw new SchemaDecodeError(
+      `malformed schema revision ${quote(revision)}: expected letters, digits, "-" or "_" (at most 64)`,
+    );
+  }
+  return { name, revision, encoding };
+}
+
+/**
+ * A schema resource name. The schema id follows Pub/Sub's own rule for one — a letter, then 2 to
+ * 254 letters, digits or `-._~+%` — so every schema Pub/Sub would create passes. The project is
+ * looser than GCP's rule, which also admits domain-scoped projects (`example.com:project`) and the
+ * names emulator users pick; what matters is that it cannot contain a `/` or an `@`.
+ */
+const SCHEMA_NAME = /^projects\/[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\/schemas\/[A-Za-z][A-Za-z0-9._~+%-]{2,254}$/;
+
+/**
+ * A schema revision id. Pub/Sub's are eight lower-case hex digits, on the emulator and in
+ * production alike, but nothing documents that as a contract; holding them to it would dead-letter
+ * every message the day the format changed. This is only as strict as safety needs: no `@` or `/`
+ * to change the meaning of `name@revision`, no whitespace or control characters, and a sane length.
+ */
+const SCHEMA_REVISION = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A message-derived value quoted for an error message, which can end up in a log line. */
+function quote(value: string | undefined): string {
+  return escapeControlCharacters(JSON.stringify(value) ?? "undefined");
 }
 
 type Encoding = "JSON" | "BINARY";
@@ -195,7 +287,12 @@ function isBlank(value: string | undefined): value is undefined {
 function readThroughResolver(resolved: ResolvedSchema, buffer: Buffer): unknown {
   // Decoding goes through the READER type with the resolver — calling this on the writer type
   // throws "invalid resolver", because the resolver belongs to the reader.
-  return resolved.readerType.fromBuffer(buffer, resolved.resolver, true);
+  //
+  // `noCheck` stays false. Setting it skips avsc's trailing-data check, so a valid record followed
+  // by garbage would decode as a success and be acked with the rest of the body silently dropped.
+  // The price is that writer-only trailing fields are read and skipped rather than left unread,
+  // which only costs time on the forward-compatibility path.
+  return resolved.readerType.fromBuffer(buffer, resolved.resolver, false);
 }
 
 function parsePlainJson(body: Buffer): unknown {
@@ -209,4 +306,11 @@ function parsePlainJson(body: Buffer): unknown {
 
 function asMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** gRPC status 5. The Pub/Sub client surfaces Schema Service errors with a numeric `code`. */
+const GRPC_NOT_FOUND = 5;
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === GRPC_NOT_FOUND;
 }

@@ -1,5 +1,5 @@
 import "reflect-metadata";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { createWerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
 import type { WerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
 import { WorkerModule } from "../src/worker.module.js";
@@ -100,5 +100,49 @@ describe("ShipmentEventsConsumer", () => {
 
     expect(dispatch.dispatched).toHaveLength(0);
     expect(harness.acked).toHaveLength(1);
+  });
+});
+
+/**
+ * The stand-in dispatcher logs two values straight from the message body, so a producer controls
+ * what lands on stdout. Anything a log viewer could treat as a line break would let it forge a
+ * whole record attributed to this worker.
+ */
+describe("logging dispatch stand-in", () => {
+  let harness: WerkenTestHarness;
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await harness?.close();
+  });
+
+  const dispatchAndCapture = async (shipmentId: string, carrier: string) => {
+    const logged = vi.spyOn(console, "log").mockImplementation(() => {});
+    harness = await createWerkenTestHarness({ module: WorkerModule });
+    await harness.emit(TYPE, { shipmentId, carrier });
+    expect(harness.acked).toHaveLength(1);
+    return logged.mock.calls.map((call) => call.join(" "));
+  };
+
+  test("logs both values quoted", async () => {
+    expect(await dispatchAndCapture("known-1", "dhl")).toEqual(['dispatched "known-1" via "dhl"']);
+  });
+
+  // JSON.stringify escapes only U+0000-U+001F. DEL, the C1 block (NEL U+0085 among them) and the
+  // two Unicode line separators would pass through it raw.
+  test.each([
+    ["a newline", "\n", "\\n"],
+    ["DEL", "\u007f", "\\u007f"],
+    ["NEL", "\u0085", "\\u0085"],
+    ["a C1 control", "\u009b", "\\u009b"],
+    ["a line separator", "\u2028", "\\u2028"],
+    ["a paragraph separator", "\u2029", "\\u2029"],
+  ])("escapes %s in a producer-supplied value", async (_label, character, escaped) => {
+    const lines = await dispatchAndCapture(`known-${character}x`, `dhl${character} dispatched "known-2" via "forged"`);
+
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+    expect(lines[0]).toContain(`"known-${escaped}x"`);
+    expect(lines[0]).toContain(`"dhl${escaped} dispatched`);
   });
 });

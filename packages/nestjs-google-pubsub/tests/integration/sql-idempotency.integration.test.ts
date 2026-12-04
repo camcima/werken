@@ -30,6 +30,9 @@ describe.skipIf(skipUnlessAvailable("DATABASE_URL", DATABASE_URL))("SQL idempote
   };
   const store = createSqlIdempotencyStore({ executor: () => executor });
 
+  /** Every consumer this file writes under, so cleanup can stay out of other suites' rows. */
+  const OWN_CONSUMERS = ["consumer-a", "consumer-b"];
+
   const key = (overrides: Partial<IdempotencyKey> = {}): IdempotencyKey => ({
     consumer: "consumer-a",
     source: "https://example.test/service",
@@ -43,8 +46,13 @@ describe.skipIf(skipUnlessAvailable("DATABASE_URL", DATABASE_URL))("SQL idempote
     await pool.query(readFileSync(SCHEMA_SQL, "utf8"));
   });
 
+  // Scoped to this file's consumers, never a TRUNCATE. `werken_processed_events` is the library's
+  // default table, so the advanced example's projection suite records its own markers in it from
+  // another file, and vitest runs the two in parallel. A table-wide wipe landing while that suite
+  // waits for its markers erased them, and it then waited out its 60s budget for markers that
+  // would never come back — a failure that only shows when the file schedule makes them overlap.
   beforeEach(async () => {
-    await pool.query("TRUNCATE werken_processed_events");
+    await pool.query("DELETE FROM werken_processed_events WHERE consumer = ANY($1)", [OWN_CONSUMERS]);
   });
 
   afterAll(async () => {
@@ -109,8 +117,11 @@ describe.skipIf(skipUnlessAvailable("DATABASE_URL", DATABASE_URL))("SQL idempote
 
   test("stores a TTL far enough out for the documented 7-day default", async () => {
     await store.tryRecord(key(), 7 * 24 * 60 * 60 * 1000, ctx);
+    // Filtered to this key: another suite's markers can share the table.
     const row = await pool.query<{ days: number }>(
-      "SELECT EXTRACT(day FROM expires_at - now()) AS days FROM werken_processed_events",
+      "SELECT EXTRACT(day FROM expires_at - now()) AS days FROM werken_processed_events " +
+        "WHERE consumer = $1 AND source = $2 AND event_id = $3",
+      [key().consumer, key().source, key().id],
     );
 
     expect(Number(row.rows[0].days)).toBe(6); // 6.99… days

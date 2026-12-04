@@ -40,7 +40,12 @@ Validation is deliberately strict where being lax goes wrong quietly:
   names nothing and is skipped.
 - `toPubSubAttributes` refuses an extension named after an envelope field, such as `time` or
   `dataschema`, and an empty extension name. Written out, it would stand in for the field whenever
-  the field is absent, declaring metadata the envelope does not. It also refuses an invalid `Date`.
+  the field is absent, declaring metadata the envelope does not. It also refuses an invalid `Date`,
+  and an empty `id`, `source` or `type` — the parser treats `""` as missing, so writing one would
+  publish a message every consumer rejects.
+- Timestamps are checked for format, not plausibility: `time` is the producer's claim, and any
+  instant from year 0000 to 9999 parses. Do not anchor ordering or retention on it; the broker's
+  publish time is the one a producer cannot choose.
 
 Failures throw `EnvelopeValidationError`, which carries a machine-readable `code`
 (`missing-attribute`, `unsupported-specversion`, `invalid-attribute`) and the offending

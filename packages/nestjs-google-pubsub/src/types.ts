@@ -27,7 +27,15 @@ export interface CloudEventContext {
   readonly source: string;
   readonly type: string;
   readonly subject?: string;
-  /** Occurrence time — `ce-time` when the producer sent one, otherwise the Pub/Sub publish time. */
+  /**
+   * Occurrence time — `ce-time` when the producer sent one, otherwise the Pub/Sub publish time.
+   *
+   * `ce-time` is the producer's own claim and is bounded only by RFC 3339 syntax: any instant from
+   * year 0000 to 9999 is accepted, and nothing checks it against when the message was actually
+   * published. Do not anchor ordering, conflict resolution or retention on it — a guard like
+   * `updated_at <= ctx.time` lets a single far-future value freeze a row for good. Use
+   * `publishTime`, which Pub/Sub assigns, wherever the time has to be trusted.
+   */
   readonly time: Date;
   readonly ingestionTime?: Date;
   readonly dataschema?: string;
@@ -43,6 +51,7 @@ export interface CloudEventContext {
   /** Delivery attempt, 1-based and normalised — Pub/Sub's own 0 becomes 1. */
   readonly deliveryAttempt: number;
   readonly orderingKey?: string;
+  /** When Pub/Sub accepted the message. Assigned by the broker, so unlike `time` a producer cannot choose it. */
   readonly publishTime: Date;
   readonly messageId: string;
   readonly subscription: string;

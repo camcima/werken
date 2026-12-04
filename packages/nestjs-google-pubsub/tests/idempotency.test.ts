@@ -84,6 +84,71 @@ describe("NoopIdempotencyStore", () => {
   });
 });
 
+/**
+ * Expiry is lazy, so a key that is never redelivered is never reclaimed by itself, and prune() can
+ * reclaim nothing until the first TTL — seven days by default — has passed. A long-lived consumer
+ * on this store grew without limit until it ran out of heap. It is now bounded like the router's
+ * and the schema cache's LRUs.
+ */
+/**
+ * Expiry used to be lazy: a marker left the map only when its own key came back or someone called
+ * prune(), and nothing in the library calls prune(). So a long-lived process kept every marker it
+ * ever wrote, live or not. Sweeping expired markers as the map grows caps memory at the live set
+ * without ever evicting a marker that is still live — which would reprocess its event.
+ */
+describe("InMemoryIdempotencyStore automatic expiry", () => {
+  test("sweeps expired markers as new keys are recorded, without prune() or a lookup", async () => {
+    let now = 0;
+    const store = new InMemoryIdempotencyStore({ now: () => now });
+    for (let i = 0; i < 3_000; i++) await store.tryRecord(key({ id: `old-${i}` }), 10);
+
+    now = 100;
+    for (let i = 0; i < 3_001; i++) await store.tryRecord(key({ id: `new-${i}` }), 60_000);
+
+    // Nothing expired is left for a manual prune to find: the store already swept the 3,000.
+    expect(store.prune()).toBe(0);
+  });
+
+  test("never sweeps a marker that is still live", async () => {
+    let now = 0;
+    const store = new InMemoryIdempotencyStore({ now: () => now });
+    for (let i = 0; i < 5_000; i++) await store.tryRecord(key({ id: `e-${i}` }), 60_000);
+
+    now = 30_000;
+    for (let i = 0; i < 5_000; i++) expect(await store.has(key({ id: `e-${i}` }))).toBe(true);
+  });
+});
+
+describe("InMemoryIdempotencyStore size bound", () => {
+  // Eviction trades a live marker (a reprocessed duplicate) for bounded memory, and only the caller
+  // knows which is worse, so the store never evicts unless asked to.
+  test("never evicts when maxEntries is not set", async () => {
+    const store = new InMemoryIdempotencyStore();
+    const keys = Array.from({ length: 1_000 }, (_, i) => ({ consumer: "c", source: "s", id: `e-${i}` }));
+    for (const key of keys) await store.tryRecord(key, 60_000);
+
+    for (const key of keys) expect(await store.has(key)).toBe(true);
+  });
+
+  test("evicts the least recently used key once maxEntries is exceeded", async () => {
+    const store = new InMemoryIdempotencyStore({ maxEntries: 2 });
+    await store.tryRecord(key({ id: "a" }), 60_000);
+    await store.tryRecord(key({ id: "b" }), 60_000);
+    // A hit refreshes the key, so "b" is now the least recently used.
+    expect(await store.has(key({ id: "a" }))).toBe(true);
+
+    await store.tryRecord(key({ id: "c" }), 60_000);
+
+    expect(await store.has(key({ id: "a" }))).toBe(true);
+    expect(await store.has(key({ id: "b" }))).toBe(false);
+    expect(await store.has(key({ id: "c" }))).toBe(true);
+  });
+
+  test.each([[0], [-1], [1.5], [Number.NaN]])("refuses a maxEntries of %s", (maxEntries) => {
+    expect(() => new InMemoryIdempotencyStore({ maxEntries })).toThrow(/maxEntries/);
+  });
+});
+
 describe("prune", () => {
   test("drops only expired entries and reports the count", async () => {
     let clock = 1000;

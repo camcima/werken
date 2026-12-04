@@ -498,13 +498,21 @@ const DEFAULT_CONTENT_TYPE = "application/json";
 /**
  * Deliberately shallow: `type/subtype` with optional parameters, enough to catch a mistake before
  * it reaches the wire as an invalid CloudEvent, without reimplementing RFC 2045 parameter parsing.
+ *
+ * Only spaces and tabs may precede the parameters, and no line break may appear anywhere. `\s`
+ * there used to admit a trailing newline — the shape a media type read from a file or an env var
+ * arrives in — so `application/json\n` reached the wire while the same value with a parameter was
+ * refused.
  */
-const MEDIA_TYPE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+\/[A-Za-z0-9!#$%&'*+.^_`|~-]+\s*(;.*)?$/;
+const MEDIA_TYPE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]+\/[A-Za-z0-9!#$%&'*+.^_`|~-]+[ \t]*(;[^\r\n]*)?$/;
 
 function normaliseEncoded(encoded: EncodedPayload): { data: Buffer; datacontenttype: string } {
   if (Buffer.isBuffer(encoded)) return { data: encoded, datacontenttype: DEFAULT_CONTENT_TYPE };
 
-  if (!MEDIA_TYPE.test(encoded.datacontenttype)) {
+  // Surrounding whitespace is refused rather than trimmed: the value is the encoder's own claim,
+  // and quietly rewriting it would hide the bug that produced it.
+  const declared = encoded.datacontenttype;
+  if (declared !== declared.trim() || !MEDIA_TYPE.test(declared)) {
     throw new Error(
       `werken: encode returned datacontenttype ${JSON.stringify(encoded.datacontenttype)}, ` +
         'which is not a media type. Expected something like "application/protobuf".',

@@ -45,6 +45,10 @@ export interface Telemetry {
   recordDecodeFailure(route: string, reason: string): void;
   recordSchemaCache(result: SchemaCacheResult): void;
   addInFlight(subscription: string, delta: number): void;
+  /**
+   * Records `now - occurredAt` in seconds, unless it is negative or beyond 31 days: `occurredAt` is
+   * the producer's `ce-time`, so an implausible value is counted as skipped instead of recorded.
+   */
   recordLateness(route: string, occurredAt: Date, now?: Date): void;
 }
 
@@ -84,6 +88,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const schemaCache = meter.createCounter("werken.schema.cache");
   const inFlight = meter.createUpDownCounter("werken.messages.inflight");
   const lateness = meter.createHistogram("werken.event.lateness", { unit: "s" });
+  const latenessSkipped = meter.createCounter("werken.event.lateness.skipped");
 
   return {
     async withMessageSpan(input, work) {
@@ -150,10 +155,30 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
     recordDecodeFailure: (route, reason) => decodeFailures.add(1, { route, reason }),
     recordSchemaCache: (result) => schemaCache.add(1, { result }),
     addInFlight: (subscription, delta) => inFlight.add(delta, { subscription }),
-    recordLateness: (route, occurredAt, now = new Date()) =>
-      lateness.record((now.getTime() - occurredAt.getTime()) / 1000, { route }),
+    recordLateness: (route, occurredAt, now = new Date()) => {
+      const seconds = (now.getTime() - occurredAt.getTime()) / 1000;
+      // ce-time is producer-asserted and only format-checked, so one message from a broken or
+      // hostile clock could otherwise move the histogram's sum by millennia and ruin every mean and
+      // percentile an alert reads for this route. Counted rather than dropped silently, so a
+      // producer whose clock has gone wrong still shows up.
+      if (seconds < 0 || seconds > MAX_RECORDED_LATENESS_SECONDS) {
+        latenessSkipped.add(1, { route, reason: seconds < 0 ? "future" : "too_old" });
+        return;
+      }
+      lateness.record(seconds, { route });
+    },
   };
 }
+
+/**
+ * The largest lateness the histogram accepts: 31 days, Pub/Sub's maximum message retention.
+ *
+ * Beyond it the value cannot be a delivery delay worth alerting on, only a wrong clock. Negative
+ * lateness — an event that claims to have happened after it arrived — is refused for the same
+ * reason; even small producer clock skew is better left out of a distribution than recorded as a
+ * value no real delivery can produce.
+ */
+const MAX_RECORDED_LATENESS_SECONDS = 31 * 24 * 60 * 60;
 
 interface LoadedOtel {
   api: typeof import("@opentelemetry/api");

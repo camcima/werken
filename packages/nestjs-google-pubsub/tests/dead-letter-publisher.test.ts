@@ -8,9 +8,22 @@ import {
 } from "@werken/nestjs-google-pubsub";
 import type { IncomingMessage } from "@werken/nestjs-google-pubsub";
 
+/**
+ * Startup refuses a transport with no handlers, so a test about something else registers one for a
+ * type it never sends. A message of any other type is still unmatched.
+ */
+function withAHandler(transport: WerkenPubSubTransport): WerkenPubSubTransport {
+  if (transport.getHandlers().size === 0) {
+    transport.addHandler("com.example.never-sent.v1", (() => {}) as never, true);
+  }
+  return transport;
+}
+
 /** listen() completes asynchronously — the callback is how Nest learns the transport is ready. */
 const listenReady = (transport: WerkenPubSubTransport) =>
-  new Promise<void>((resolve, reject) => transport.listen((error?: unknown) => (error ? reject(error) : resolve())));
+  new Promise<void>((resolve, reject) =>
+    withAHandler(transport).listen((error?: unknown) => (error ? reject(error) : resolve())),
+  );
 
 const TYPE = "com.example.thing.happened.v1";
 

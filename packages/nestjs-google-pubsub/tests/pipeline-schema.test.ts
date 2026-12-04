@@ -111,6 +111,26 @@ describe("schema-aware decoding", () => {
  * decode policy — dead-letter, which is right for a body that will never be readable — is the
  * wrong answer here: it demands a manual redrive for a blip in the Schema Service.
  */
+describe("writer schema that does not exist", () => {
+  test("dead-letters under the default policy instead of nacking forever", async () => {
+    const published: DeadLetterRequest[] = [];
+    const codec = new AvroCodec({
+      fetchWriterSchema: async () => {
+        throw Object.assign(new Error("5 NOT_FOUND: Schema not found"), { code: 5 });
+      },
+      readerTypeFor: () => TYPE_,
+    });
+
+    const outcome = await pipelineWith(
+      { [TYPE]: () => {} },
+      { codec, deadLetterPublisher: { publish: vi.fn(async (r: DeadLetterRequest) => void published.push(r)) } },
+    ).handle(message(TYPE_.toBuffer({ id: "e1", station: null })));
+
+    expect(outcome).toBe("dead-letter");
+    expect(published.map((r) => r.stage)).toEqual(["decode"]);
+  });
+});
+
 describe("writer schema unavailable", () => {
   function unavailableCodec(overrides: { strict?: boolean } = {}) {
     return new AvroCodec({

@@ -48,8 +48,9 @@ export interface ValidationOptions {
    */
   onDecodeFailure?: RejectionPolicy;
   /**
-   * The writer schema could not be *fetched* — a Schema Service outage, a revision that has not
-   * propagated, a client without schema support. Default 'nack'.
+   * The writer schema could not be *fetched* — a Schema Service outage, a timeout, a permission
+   * problem, a client without schema support. Default 'nack'. A revision that does not exist
+   * (NOT_FOUND) is not covered: it is a decode failure and takes `onDecodeFailure`.
    *
    * Deliberately separate from `onDecodeFailure`, and deliberately not defaulted to it: nothing is
    * known to be wrong with the message, so the next delivery will very likely decode it. Dead-
@@ -151,6 +152,10 @@ export class MessagePipeline {
   }
 
   private keyFor(source: string, id: string): IdempotencyKey {
+    // The fallback is reached only with no idempotency configured, where the key never meets a
+    // store that persists it and serves just the in-process coalescing. A configured store always
+    // has a consumer: the transport refuses a missing or blank one at startup, because a shared
+    // default would merge two services' de-duplication into one.
     return { consumer: this.options.consumer ?? "werken", source, id };
   }
 

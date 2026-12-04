@@ -16,7 +16,7 @@
 export { MessagePipeline } from "./pipeline.js";
 export { PatternRouter } from "./pattern-router.js";
 export { SchemaRevisionCache } from "./schema/cache.js";
-export { AvroCodec } from "./schema/avro-codec.js";
+export { AvroCodec, schemaRevisionKey } from "./schema/avro-codec.js";
 export { createTelemetry } from "./telemetry.js";
 export type { Telemetry } from "./telemetry.js";
 export { buildContext } from "./context.js";

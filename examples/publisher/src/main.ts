@@ -50,7 +50,9 @@ export function shipmentEvents(): Array<PublishRequest<ShipmentEvent>> {
 }
 
 async function main() {
-  const client = new PubSub({ projectId: process.env.GCP_PROJECT_ID! }) as unknown as PubSubClientLike;
+  const client = new PubSub({
+    projectId: requireEnv("GCP_PROJECT_ID", "The GCP project holding the shipment-events topic."),
+  }) as unknown as PubSubClientLike;
   try {
     const ids = await buildPublisher(client).publishBatch(shipmentEvents());
     console.log(`published ${ids.length} events: ${ids.join(", ")}`);
@@ -66,6 +68,20 @@ async function main() {
   } finally {
     await client.close();
   }
+}
+
+/**
+ * Fail loudly rather than degrading. A `process.env.X!` only silences the compiler: with the project
+ * unset, the SDK quietly resolves one from Application Default Credentials instead, and the events
+ * land in whatever project that happens to be. This is the write side, and a published event cannot
+ * be unsent, so a wrong destination is the one mistake here that cannot be cleaned up afterwards.
+ */
+function requireEnv(name: string, hint: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === "") {
+    throw new Error(`werken example: ${name} is not set. ${hint}`);
+  }
+  return value;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) void main();

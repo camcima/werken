@@ -30,13 +30,15 @@ export interface SchemaRegistryOptions {
    */
   readerTypeFor: (schemaName: string) => avro.Type | undefined;
   /**
-   * Fail closed if a writer schema cannot be *fetched* — a Schema Service outage, a client without
-   * schema support, a revision that has not propagated. Default true.
+   * Fail closed if a writer schema cannot be *fetched* — a Schema Service outage, a timeout, a
+   * client without schema support. Default true. A revision the Schema Service reports as not
+   * existing is not a fetch failure: it always fails as a decode failure.
    *
    * `false` trades correctness for availability on that one failure only, decoding the body as
    * plain JSON instead. It does not loosen anything else: a missing reader type, a definition that
-   * is not valid Avro, a writer the reader cannot resolve, and incoherent schema metadata all stay
-   * fatal, because there the schema is known and the message still cannot be read correctly.
+   * is not valid Avro, a writer the reader cannot resolve, and incoherent or malformed schema
+   * metadata all stay fatal, because there the schema is known, or the message is malformed, and it
+   * still cannot be read correctly.
    *
    * The fallback applies to JSON-encoded topics only. A BINARY body is Avro binary, which plain
    * JSON cannot read, so there the failure still takes `validation.onSchemaUnavailable`.
@@ -149,7 +151,8 @@ export interface WerkenTransportOptions {
   /**
    * Topic to publish terminal messages to. Deliberately explicit rather than relying on the
    * subscription's own dead-letter policy, which only triggers after every retry is exhausted.
-   * Without it, terminal messages nack rather than being silently dropped.
+   * Without it, terminal messages nack rather than being silently dropped. A blank value is
+   * refused at startup rather than treated as absent.
    */
   deadLetterTopic?: string;
 
@@ -161,7 +164,10 @@ export interface WerkenTransportOptions {
    * than silently reprocessing duplicates.
    */
   idempotency?: {
-    /** Identifies this consumer in the key, so two services each process an event once. */
+    /**
+     * Identifies this consumer in the key, so two services each process an event once. Must be a
+     * non-blank string; startup refuses anything else rather than share a default namespace.
+     */
     consumer: string;
     /**
      * Postgres executor, resolved per message. Supplying this builds the built-in SQL store.
@@ -265,6 +271,18 @@ export function assertValidOptions(options: WerkenTransportOptions): void {
   positive("schemaRegistry.cacheTtlMs", options.schemaRegistry?.cacheTtlMs);
   positiveInteger("schemaRegistry.maxCachedRevisions", options.schemaRegistry?.maxCachedRevisions);
 
+  // Both usually come from env vars, where a declared-but-empty variable arrives as "" rather than
+  // undefined. A blank topic would build a publisher for a topic with no name, so every dead-letter
+  // would fail and nack forever; a blank consumer would collapse this service's idempotency keys
+  // into a namespace any other service missing its name also lands in, and each would then ack
+  // events only the other had processed.
+  if (options.deadLetterTopic !== undefined) {
+    nonBlankString("deadLetterTopic", options.deadLetterTopic);
+  }
+  if (options.idempotency !== undefined) {
+    nonBlankString("idempotency.consumer", options.idempotency.consumer);
+  }
+
   // Policies usually arrive from env vars or JSON, where the union type is not enforced, and the
   // pipeline treats anything that is not "ack" or "nack" as "dead-letter".
   const policies: Array<[string, RejectionPolicy | undefined]> = [
@@ -287,6 +305,12 @@ export function assertValidOptions(options: WerkenTransportOptions): void {
 }
 
 const REJECTION_POLICIES: readonly RejectionPolicy[] = ["dead-letter", "nack", "ack"];
+
+function nonBlankString(path: string, value: unknown): void {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`werken: ${path} must be a non-blank string, got ${JSON.stringify(value)}`);
+  }
+}
 
 function positive(path: string, value: number | undefined): void {
   if (value === undefined) return;
