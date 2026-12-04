@@ -126,7 +126,13 @@ export class WerkenPubSubTransport
       telemetry: this.telemetry,
       validation: this.options.validation,
       onUnhandledPattern: this.options.onUnhandledPattern,
-      logger: { warn: (m) => this.logger.warn(m), error: (m) => this.logger.error(m) },
+      // debug included: a skipped duplicate is acked without running the handler, and its debug
+      // line is the only trace that leaves in the logs.
+      logger: {
+        debug: (m) => this.logger.debug?.(m),
+        warn: (m) => this.logger.warn(m),
+        error: (m) => this.logger.error(m),
+      },
     });
   }
 
@@ -167,6 +173,20 @@ export class WerkenPubSubTransport
           `${JSON.stringify(subscriptionName)}` +
           (deadLetterTopic === undefined ? "" : ` and dead-lettering to ${JSON.stringify(deadLetterTopic)}`) +
           ". This is a development-only affordance; unset it in production.",
+      );
+    }
+
+    // A controller missing from its module's `controllers` array registers nothing, and Nest says
+    // nothing about it. With no handler every message is unhandled, which the default 'ack' policy
+    // turns into a worker that reports healthy while it drains the whole subscription. The
+    // ignore-unknown-types default exists for a consumer that handles *some* of a topic's types;
+    // one that handles none of them is a wiring mistake, and is refused like every other handler
+    // that would never run.
+    if (this.getHandlers().size === 0) {
+      throw new Error(
+        "werken: no @EventPattern handler was discovered, so every message would be unhandled. " +
+          "Check that the controller declaring the handlers is listed in its module's `controllers` " +
+          "(not `providers`), and that the module is imported by the one passed to createMicroservice().",
       );
     }
 

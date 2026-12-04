@@ -151,6 +151,10 @@ export class MessagePipeline {
   }
 
   private keyFor(source: string, id: string): IdempotencyKey {
+    // The fallback is reached only with no idempotency configured, where the key never meets a
+    // store that persists it and serves just the in-process coalescing. A configured store always
+    // has a consumer: the transport refuses a missing or blank one at startup, because a shared
+    // default would merge two services' de-duplication into one.
     return { consumer: this.options.consumer ?? "werken", source, id };
   }
 

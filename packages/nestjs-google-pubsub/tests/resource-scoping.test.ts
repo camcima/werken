@@ -35,8 +35,19 @@ function fakeClient(exists = true) {
   };
 }
 
+/**
+ * Startup refuses a transport with no handlers, so a test about something else registers one for a
+ * type it never sends. A message of any other type is still unmatched.
+ */
+function withAHandler(transport: WerkenPubSubTransport): WerkenPubSubTransport {
+  if (transport.getHandlers().size === 0) {
+    transport.addHandler("com.example.never-sent.v1", (() => {}) as never, true);
+  }
+  return transport;
+}
+
 const listen = (transport: WerkenPubSubTransport) =>
-  new Promise<unknown>((resolve) => transport.listen((error?: unknown) => resolve(error)));
+  new Promise<unknown>((resolve) => withAHandler(transport).listen((error?: unknown) => resolve(error)));
 
 const originalEnv = process.env.NODE_ENV;
 afterEach(() => {
@@ -343,6 +354,39 @@ describe("numeric option validation", () => {
 });
 
 /**
+ * The consumer is a third of the idempotency key. A missing or blank one used to fall back to a
+ * shared default, so two services that both lost theirs would de-duplicate against each other and
+ * each ack events only the other had processed.
+ */
+describe("idempotency.consumer validation", () => {
+  const listenTo = async (idempotency: Record<string, unknown>) => {
+    const { client } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+      idempotency,
+    } as never);
+    transport.addHandler("com.example.thing.v1", (() => {}) as never, true);
+    return String(await listen(transport));
+  };
+  const store = { has: async () => false, tryRecord: async () => true };
+
+  test.each([
+    ["missing", { store }],
+    ["empty", { consumer: "", store }],
+    ["whitespace-only", { consumer: "  ", store }],
+    ["not a string", { consumer: 42, store }],
+  ])("rejects a %s consumer", async (_label, idempotency) => {
+    expect(await listenTo(idempotency)).toContain("idempotency.consumer");
+  });
+
+  test("accepts a named consumer", async () => {
+    expect(await listenTo({ consumer: "orders", store })).toBe("undefined");
+  });
+});
+
+/**
  * Rejection policies are a closed set, but they often arrive from env vars or JSON config where the
  * union type is not enforced. An unknown value used to fall through to dead-letter semantics, so a
  * typo like "acknowledge" quietly dead-lettered (or, with no topic, nacked forever) every message
@@ -391,6 +435,14 @@ describe("rejection policy validation", () => {
     const error = await listenTo({ deadLetterTopic: undefined, ...options });
     expect(error).toContain(path);
     expect(error).toContain("deadLetterTopic");
+  });
+
+  // A blank env var (`PUBSUB_DEAD_LETTER_TOPIC=`) arrives as "", not undefined. It used to pass this
+  // check and build a publisher for a topic with no name, so every dead-letter failed and nacked.
+  test.each([[""], ["   "]])("rejects a blank deadLetterTopic %j", async (deadLetterTopic) => {
+    const error = await listenTo({ deadLetterTopic });
+    expect(error).toContain("deadLetterTopic");
+    expect(error).toMatch(/blank/);
   });
 
   test("still starts with the default policies and no deadLetterTopic", async () => {

@@ -6,9 +6,22 @@ import type { IncomingMessage } from "@werken/nestjs-google-pubsub";
 // Type-only: the test imports the value dynamically on purpose, and that binding is not a type.
 import type { Duration as SdkDuration } from "@google-cloud/pubsub";
 
+/**
+ * Startup refuses a transport with no handlers, so a test about something else registers one for a
+ * type it never sends. A message of any other type is still unmatched.
+ */
+function withAHandler(transport: WerkenPubSubTransport): WerkenPubSubTransport {
+  if (transport.getHandlers().size === 0) {
+    transport.addHandler("com.example.never-sent.v1", (() => {}) as never, true);
+  }
+  return transport;
+}
+
 /** listen() completes asynchronously — the callback is how Nest learns the transport is ready. */
 const listenReady = (transport: WerkenPubSubTransport) =>
-  new Promise<void>((resolve, reject) => transport.listen((error?: unknown) => (error ? reject(error) : resolve())));
+  new Promise<void>((resolve, reject) =>
+    withAHandler(transport).listen((error?: unknown) => (error ? reject(error) : resolve())),
+  );
 
 const TYPE = "com.example.thing.happened.v1";
 
@@ -643,7 +656,7 @@ describe("closing down cleanly", () => {
  */
 describe("close is final", () => {
   const listenResult = (transport: WerkenPubSubTransport) =>
-    new Promise<unknown>((resolve) => transport.listen((error?: unknown) => resolve(error)));
+    new Promise<unknown>((resolve) => withAHandler(transport).listen((error?: unknown) => resolve(error)));
 
   test("refuses to subscribe when close() ran before listen()", async () => {
     const { client } = fakeClient();

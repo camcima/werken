@@ -231,7 +231,13 @@ everything in flight during it. Catch `WriterSchemaUnavailableError` to tell the
 Policies are checked at startup. An unknown value (`"acknowledge"`, `"ACK"`) is refused rather than
 treated as dead-letter, and so is a policy set explicitly to `"dead-letter"` with no
 `deadLetterTopic`, since that can only ever nack. The defaults are exempt: without a topic they nack
-by design, and the pipeline logs an error naming the missing topic each time.
+by design, and the pipeline logs an error naming the missing topic each time. A blank
+`deadLetterTopic` (`""`, or whitespace — what a declared-but-empty env var produces) is refused too,
+as is a missing or blank `idempotency.consumer`.
+
+A transport with no `@EventPattern` handler at all also fails startup. That is almost always a
+controller missing from its module's `controllers` array, and left running it would ack and discard
+every message on the subscription under the default `onUnhandledPattern: 'ack'`.
 
 Two orderings in there are deliberate and worth knowing:
 
