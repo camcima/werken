@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.8.0](https://github.com/camcima/werken/compare/v0.7.1...v0.8.0) (2026-12-04)
+
+### Bug Fixes
+
+* **cloudevents:** refuse to serialise an empty id, source or type ([638cda3](https://github.com/camcima/werken/commit/638cda31bd3d33ceadfa6b88e3b871ec598c09da))
+* **example:** dead-letter shipment events stamped ahead of their publish time ([f0cd765](https://github.com/camcima/werken/commit/f0cd765908a59edb17a203588ef0d810febfa81d))
+* **example:** escape C1 controls and line separators in the dispatch log line ([00afc69](https://github.com/camcima/werken/commit/00afc693f5cdb811383370bbb175866475e5bb9d))
+* **example:** give the pg pool an error listener so an idle-client failure is survived ([7f1e2e7](https://github.com/camcima/werken/commit/7f1e2e7d457b191ef7c7ce6e3226c190c75319fa))
+* **example:** require GCP_PROJECT_ID in the publisher instead of asserting it ([514ea64](https://github.com/camcima/werken/commit/514ea6462e0674c3cec46a927d80499fb33ca49e))
+* **example:** require provisioning targets and verify the schema and topic settings ([937958d](https://github.com/camcima/werken/commit/937958d30eb16b6f10f517abd5ed7939fcbe63cb))
+* **example:** use a Map for publisher topics and dead-letter unmatched types ([747c299](https://github.com/camcima/werken/commit/747c299a31664bb9b38d7d6c81ec620b33e74b1d))
+* **pubsub:** dead-letter a writer schema the Schema Service reports as not found ([513ac27](https://github.com/camcima/werken/commit/513ac27bdfa0622dfd3e476182fb97a47ebf5547))
+* **pubsub:** escape control characters in the log line's JSON suffix ([9b7b0c6](https://github.com/camcima/werken/commit/9b7b0c624d5ec1854cb567aa184d9159531a9b91))
+* **pubsub:** harden settle-once, listeners, the harness and the in-memory store ([a89e2c6](https://github.com/camcima/werken/commit/a89e2c64a23c18c005c76c62500ac4d712c6c78c))
+* **pubsub:** keep implausible ce-time out of the lateness histogram ([8c24ae7](https://github.com/camcima/werken/commit/8c24ae798e09a66a7933d51db73c5777087e31a4))
+* **pubsub:** key the schema cache by a structured revision, escape it in logs ([39753af](https://github.com/camcima/werken/commit/39753af393aea495ffeb4882cf5a553496190bde))
+* **pubsub:** make the in-memory store's LRU bound opt-in ([3db5cc0](https://github.com/camcima/werken/commit/3db5cc03f4c721564f6ba744850676e0f7af3c4c))
+* **pubsub:** refuse handler-less transports and blank config at startup ([48ddb5e](https://github.com/camcima/werken/commit/48ddb5e99a30a5fd3c3a72602c4cea3c42a8997f))
+* **pubsub:** reject a topic resolver result that is not a non-blank string ([eec9644](https://github.com/camcima/werken/commit/eec964403cef0308e936837ffca91f8d4096485c))
+* **pubsub:** reject padded media types and document idempotency key trust ([0cd58c1](https://github.com/camcima/werken/commit/0cd58c116f813cb2825ae810fd2eb55a2b2586da))
+* **pubsub:** reject trailing bytes after an Avro record ([6a4cf49](https://github.com/camcima/werken/commit/6a4cf49df0919fe975bb9b0d12d0bca12d6fe5f8))
+* **pubsub:** stop forwarding goog-prefixed attributes in dead-letter publishes ([d4f95e5](https://github.com/camcima/werken/commit/d4f95e5276d8c708d114af55bdbcf7cdb99d1b90))
+* **pubsub:** sweep expired in-memory idempotency markers automatically ([f6a0495](https://github.com/camcima/werken/commit/f6a0495c70fa5df167eee9d810a540e31affc10c))
+* **pubsub:** validate schema attributes instead of trusting them ([011ebf9](https://github.com/camcima/werken/commit/011ebf9b6ffa36db84a86cc2f302575c54c070a5))
+
 ## [0.7.1](https://github.com/camcima/werken/compare/v0.7.0...v0.7.1) (2026-12-04)
 
 ### Bug Fixes

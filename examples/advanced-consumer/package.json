@@ -1,6 +1,6 @@
 {
   "name": "@werken/example-advanced-consumer",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "description": "Worked example: a Werken consumer with Avro schemas, Postgres idempotency and wildcard routing.",
