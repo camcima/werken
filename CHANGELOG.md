@@ -2,6 +2,9 @@
 
 ## [0.9.1](https://github.com/camcima/werken/compare/v0.9.0...v0.9.1) (2026-12-04)
 
+No changes for consumers: the published code is identical to 0.9.0. Both fixes below are to this
+repository's release process, and nothing needs checking before upgrading.
+
 ### Bug Fixes
 
 * **release:** refuse release:publish when the version is already tagged ([b283775](https://github.com/camcima/werken/commit/b283775a11dbb4871592fd2acbb3956c644331b5))
