@@ -1,0 +1,35 @@
+packages/nestjs-google-pubsub/tests/avro-codec.test.ts
+  s_cb0c73d95ce929::t_f5c758e8c83594 148-150,190-192,272-273
+packages/nestjs-google-pubsub/tests/integration/schema-forged-attributes.integration.test.ts
+  s_cb0c73d95ce929::t_f5c758e8c83594 20-23,27-29
+  s_cb0c73d95ce929::t_761b96975dbe95 195-199
+packages/nestjs-google-pubsub/src/schema/avro-codec.ts
+  s_cb0c73d95ce929::t_f5c758e8c83594 169-171,208-214,219,227
+packages/nestjs-google-pubsub/src/dead-letter.ts
+  s_cb0c73d95ce929::t_efc6621b0a5183 3,92-100,147,150-173
+packages/nestjs-google-pubsub/src/schema/attributes.ts
+  s_cb0c73d95ce929::t_44bc7d567f5c99 12
+packages/nestjs-google-pubsub/tests/dead-letter-publisher.test.ts
+  s_cb0c73d95ce929::t_58821dbd16fdae 289-297,312-349
+  s_cb0c73d95ce929::t_00164c099cfaf9 298-311
+README.md
+  s_cb0c73d95ce929::t_86abb5d3dbc4d2 259-260,271-273,289-294
+  s_cb0c73d95ce929::t_f5c758e8c83594 701,707-710,714-715
+  s_cb0c73d95ce929::t_a60707d2bd2548 295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d4f95e5276d8c708d114af55bdbcf7cdb99d1b90",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
