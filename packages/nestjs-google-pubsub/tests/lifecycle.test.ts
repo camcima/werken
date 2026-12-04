@@ -193,6 +193,49 @@ describe("drain on shutdown", () => {
     expect(subscription.close).toHaveBeenCalled();
   });
 
+  // The 'message' listener stays attached through the drain: removing it makes the SDK close the
+  // subscriber at once and nack everything it holds, discarding the acks of handlers that finish
+  // during the drain. So deliveries keep arriving until close() — and must be left alone. Nacking
+  // them would hand them straight back to this same, still-open stream; the final close() nacks
+  // whatever is still held instead.
+  test("leaves a message that arrives mid-drain unprocessed and unsettled", async () => {
+    const { subscription, client } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+    });
+
+    let release: (() => void) | undefined;
+    const handled: string[] = [];
+    transport.addHandler(
+      TYPE,
+      (async (data: unknown) => {
+        handled.push(JSON.stringify(data));
+        await new Promise<void>((r) => (release = r));
+      }) as never,
+      true,
+    );
+    await listenReady(transport);
+
+    subscription.emit("message", incoming("m1"));
+    await settle();
+    const closing = transport.close();
+    await settle();
+
+    expect(subscription.listenerCount("message")).toBe(1);
+    const late = incoming("m2");
+    subscription.emit("message", late);
+    await settle();
+
+    expect(handled).toHaveLength(1);
+    expect(late.ack).not.toHaveBeenCalled();
+    expect(late.nack).not.toHaveBeenCalled();
+
+    release!();
+    await closing;
+  });
+
   test("nacks work still in flight when the drain times out", async () => {
     const { subscription, client } = fakeClient();
     const transport = new WerkenPubSubTransport({

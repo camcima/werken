@@ -73,6 +73,27 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
     return { child, events, exited, seen };
   }
 
+  /** Opens a fresh subscriber and reports whether any message arrives within the window. */
+  function receivesWithin(windowMs: number): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const sub = pubsub.subscription(subscriptionId);
+      const timer = setTimeout(() => {
+        void sub.close();
+        resolve(false);
+      }, windowMs);
+      sub.on("message", (m) => {
+        clearTimeout(timer);
+        m.ack();
+        void sub.close();
+        resolve(true);
+      });
+      sub.on("error", () => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+    });
+  }
+
   const waitFor = async (predicate: () => boolean, timeoutMs: number, what: string) => {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -100,6 +121,13 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
 
     const order = worker.events.map((e) => e.event);
     expect(order.indexOf("handler:finish")).toBeLessThan(order.indexOf("drained"));
+
+    // Zero acks of finished work lost: the handler completed inside the drain, so its ack must
+    // reach the broker. Removing the 'message' listener used to make the SDK close the subscriber
+    // and nack everything it held — this message included — after which the handler's ack was a
+    // no-op and the broker redelivered work that had already been done. A nack redelivers at once,
+    // so a quiet window well under the 60s ack deadline is enough to tell the two apart.
+    expect(await receivesWithin(10_000)).toBe(false);
   }, 90_000);
 
   test("redelivers work it could not finish, rather than acking it", async () => {
@@ -115,24 +143,6 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
     expect(worker.seen("handler:finish")).toBe(false);
 
     // Zero message loss: a fresh subscriber receives it again.
-    const redelivered = await new Promise<boolean>((resolve) => {
-      const sub = pubsub.subscription(subscriptionId);
-      const timer = setTimeout(() => {
-        void sub.close();
-        resolve(false);
-      }, 30_000);
-      sub.on("message", (m) => {
-        clearTimeout(timer);
-        m.ack();
-        void sub.close();
-        resolve(true);
-      });
-      sub.on("error", () => {
-        clearTimeout(timer);
-        resolve(false);
-      });
-    });
-
-    expect(redelivered).toBe(true);
+    expect(await receivesWithin(30_000)).toBe(true);
   }, 120_000);
 });
