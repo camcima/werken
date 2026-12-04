@@ -149,7 +149,10 @@ describe.skipIf(
 
       // One marker per published event proves the SQL store was really written and not bypassed —
       // the publisher sends exactly three, and this subscription carries nothing else.
-      expect(processed, `worker output:\n${output}`).toBe(3);
+      // A decode-stage dead-letter writes no marker and logs nothing on success, so on its own a
+      // shortfall here cannot say whether events were given up on or never arrived. The dead-letter
+      // subscriber can.
+      expect(processed, `worker output:\n${output}\ndead-lettered:\n${deadLettered.join("\n") || "(none)"}`).toBe(3);
 
       // Nothing was given up on. A handler that throws TerminalEventError still retires its event
       // and still leaves three markers, two projection rows and s-2 on `ready` — so every other
