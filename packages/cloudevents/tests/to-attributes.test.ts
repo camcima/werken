@@ -31,6 +31,29 @@ describe("toPubSubAttributes", () => {
     expect(attributes).not.toHaveProperty("ce-traceparent");
   });
 
+  // parseEnvelope treats an empty ce-id, ce-source or ce-type as missing, so writing one produced
+  // attributes this package's own parser always rejects — a publish that succeeds and then
+  // dead-letters at every consumer. Refused with the parser's rule, and its error, instead.
+  test.each(["id", "source", "type"] as const)("rejects an empty %s with the parser's own error", (field) => {
+    const envelope = { ...base, [field]: "" };
+
+    expect(() => toPubSubAttributes(envelope)).toThrow(EnvelopeValidationError);
+    expect(() => toPubSubAttributes(envelope)).toThrow(
+      expect.objectContaining({ code: "missing-attribute", attribute: `ce-${field}` }),
+    );
+    expect(() => parseEnvelope(toPubSubAttributesUnchecked(envelope))).toThrow(
+      expect.objectContaining({ code: "missing-attribute", attribute: `ce-${field}` }),
+    );
+  });
+
+  // The parser's rule exactly: only the empty string is missing. Whitespace is a value, and
+  // refusing it here would make the serializer stricter than what it must round-trip with.
+  test("accepts a whitespace-only id, as the parser does", () => {
+    const attributes = toPubSubAttributes({ ...base, id: " " });
+
+    expect(parseEnvelope(attributes).id).toBe(" ");
+  });
+
   test("writes timestamps as RFC 3339 UTC", () => {
     const attributes = toPubSubAttributes({
       ...base,
@@ -126,3 +149,14 @@ describe("round trip", () => {
     expect(parseEnvelope(toPubSubAttributes(envelope))).toEqual(envelope);
   });
 });
+
+/** The attributes an envelope maps to with no validation, to show what the parser makes of them. */
+function toPubSubAttributesUnchecked(envelope: CloudEventEnvelope): Record<string, string> {
+  return {
+    "ce-specversion": envelope.specversion,
+    "ce-id": envelope.id,
+    "ce-source": envelope.source,
+    "ce-type": envelope.type,
+    "ce-datacontenttype": envelope.datacontenttype,
+  };
+}
