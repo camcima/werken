@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1](https://github.com/camcima/werken/compare/v0.7.0...v0.7.1) (2026-12-04)
+
+### Bug Fixes
+
+* **pubsub:** keep the acks of handlers that finish during a graceful drain ([a9b47bd](https://github.com/camcima/werken/commit/a9b47bdba18acb54d60b2dc13b71ceb5a0591c68))
+
 ## [0.7.0](https://github.com/camcima/werken/compare/v0.6.0...v0.7.0) (2026-12-03)
 
 A minor rather than a patch, although every commit below is a `fix:`. Five of the fixes can stop a
