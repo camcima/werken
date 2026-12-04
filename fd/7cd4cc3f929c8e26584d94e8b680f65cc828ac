@@ -1,0 +1,23 @@
+RELEASING.md
+  s_cb0c73d95ce929::t_78cf0a8675cefd 20-23,99-102,114-116,119-120,155-167,189-190,198
+package.json
+  s_cb0c73d95ce929::t_78cf0a8675cefd 26
+scripts/publish.sh
+  s_cb0c73d95ce929::t_78cf0a8675cefd 9-15,17-19,21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd7cd4cc3f929c8e26584d94e8b680f65cc828ac",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
