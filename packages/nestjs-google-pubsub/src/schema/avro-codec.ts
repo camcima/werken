@@ -166,8 +166,9 @@ export class AvroCodec {
       // NOT_FOUND is an answer, not an outage. On a topic with a schema, Pub/Sub validated the
       // message against this exact revision and overwrites any publisher-supplied reference (verified
       // against the emulator), so a missing revision has been deleted since. On a topic without one,
-      // Pub/Sub sets no schema attributes at all, so the reference was forged. Neither becomes
-      // readable on redelivery: it is a decode failure, not a reason to nack forever.
+      // Pub/Sub sets no schema attributes at all, so the reference did not come from Pub/Sub — which
+      // only a broker that skips Pub/Sub's ban on publisher-set `goog` keys, like the emulator,
+      // allows. Neither becomes readable on redelivery: a decode failure, not a reason to nack forever.
       if (isNotFound(error)) {
         throw new SchemaDecodeError(
           `writer schema ${escapeControlCharacters(describeRevision(ref))} does not exist`,
@@ -204,16 +205,18 @@ export class WriterSchemaUnavailableError extends SchemaDecodeError {
 /**
  * Sorts the `googclient_*` attributes into "no schema attached" or a complete, well-formed set.
  *
- * These attributes are not trustworthy on their own. Pub/Sub reserves the `goog` prefix for topic
- * and subscription names, not for attribute keys, and the emulator confirms a publisher can set
- * them: on a topic with no schema they arrive exactly as sent, `@`, newlines and all (see
- * schema-forged-attributes.integration.test.ts). Only on a schema-attached topic does Pub/Sub
- * overwrite them with the real metadata, setting all three together.
+ * In production these come from Pub/Sub: its documentation reserves attribute keys beginning with
+ * `goog`, and the service rejects a publish that carries one. They are still checked rather than
+ * trusted. The emulator does not enforce that rule — on a topic with no schema it delivers
+ * publisher-set values exactly as sent, `@`, newlines and all (see
+ * schema-forged-attributes.integration.test.ts) — and the checks cost nothing, so werken does not
+ * depend on which broker it is talking to. On a schema-attached topic the emulator, like Pub/Sub,
+ * overwrites them with the real metadata, setting all three together.
  *
  * So two checks run before anything is built from them. A partial set does not mean an
  * unschematised topic — it means metadata that did not come from Pub/Sub's schema support, and
  * picking a decoder on a guess is how a message gets read against the wrong shape. And each value
- * must have the shape Pub/Sub gives it, so a forged value cannot smuggle a delimiter into the
+ * must have the shape Pub/Sub gives it, so a value that did not come from Pub/Sub cannot smuggle a delimiter into the
  * revision-qualified name sent to the Schema Service or a control character into a log line.
  *
  * Both failures are a plain SchemaDecodeError, deliberately not WriterSchemaUnavailableError. The
@@ -221,7 +224,7 @@ export class WriterSchemaUnavailableError extends SchemaDecodeError {
  * onDecodeFailure (dead-letter by default); onSchemaUnavailable defaults to nack, which would
  * redeliver it forever.
  *
- * What a shape check cannot do is tell a forged but well-formed reference from a real one. That
+ * What a shape check cannot do is tell a well-formed but bogus reference from a real one. That
  * still resolves against the Schema Service and fails or succeeds there, which is why a
  * `readerTypeFor` should match the full schema name it expects rather than a suffix.
  */

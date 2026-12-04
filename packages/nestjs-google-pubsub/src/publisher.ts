@@ -217,8 +217,12 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     // key and puts the failure in PartialPublishError.failures instead of throwing out of the map.
     assertPublishable(request, options.source);
 
-    const resolved = publishOptions?.topic ?? options.topicResolver(request.type);
-    if (resolved === undefined || resolved === "") {
+    // Checked as a string rather than against undefined: a resolver backed by a plain object
+    // returns an inherited Function for a type named "constructor" or "toString", and the types
+    // cannot catch that. Anything but a non-blank string fails here, with this message, instead of
+    // as a TypeError inside the SDK that, with ordering on, also blocks the whole ordering key.
+    const resolved: unknown = publishOptions?.topic ?? options.topicResolver(request.type);
+    if (typeof resolved !== "string" || resolved.trim() === "") {
       throw new Error(
         `werken: no topic resolved for event type ${JSON.stringify(request.type)}. ` +
           "Add it to the topic resolver, or pass an explicit topic.",

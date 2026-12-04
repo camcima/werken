@@ -17,17 +17,16 @@ const READER = avro.Type.forSchema(SCHEMA as avro.Schema);
 /**
  * Who controls the `googclient_schema*` attributes werken picks a writer schema by.
  *
- * The codec used to treat them as set by Pub/Sub alone, on the grounds that attribute keys starting
- * with `goog` are reserved. Pub/Sub documents that reservation for topic and subscription names
- * only, and the client library itself publishes `googclient_traceparent`, so this suite asks the
- * broker instead of trusting the claim.
+ * Pub/Sub's documentation reserves attribute keys beginning with `goog`, and the production service
+ * rejects a publish carrying one (INVALID_ARGUMENT) — the reason werken's dead-letter publish strips
+ * them. The emulator does not enforce that, so this suite pins what it actually does, and what
+ * werken does with publisher-set values on a broker that lets them through.
  *
  * What the emulator does, as asserted below: it accepts publisher-set `googclient_*` keys on every
  * topic. On a topic with no schema it delivers them verbatim — `@`, newlines and all. On a topic
- * with a schema attached it overwrites them with the real schema metadata. The emulator is not
- * production Pub/Sub, and the production service may differ in either direction; werken has to be
- * safe on the more permissive behaviour, so the last test pins what it does with a forged set
- * whatever the broker turns out to do.
+ * with a schema attached it overwrites them with the real schema metadata. Production Pub/Sub
+ * would refuse the first publish outright; werken has to be safe on the more permissive behaviour,
+ * so the last tests pin what it does with such a set whatever the broker turns out to do.
  */
 describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))(
   "forged schema attributes against the emulator",
@@ -193,6 +192,11 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))(
       expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.stage]).toBe("decode");
       expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.reason]).toMatch(/does not exist/);
       expect(handled).toEqual([]);
+      // What werken published, through a real broker: no goog-prefixed key (production Pub/Sub would
+      // reject the whole publish), and the schema reference carried as werken's own provenance.
+      expect(Object.keys(dead.attributes).filter((key) => /^goog/i.test(key))).toEqual([]);
+      expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.schemaName]).toBe(schemaName);
+      expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.schemaRevision]).toBe("deadbeef");
     }, 60_000);
   },
 );

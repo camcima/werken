@@ -256,7 +256,8 @@ Two orderings in there are deliberate and worth knowing:
 
 ### What a dead-lettered message carries
 
-The original body and attributes, untouched, plus provenance:
+The original body and attributes, untouched — except attributes whose key begins with `goog`, which
+Pub/Sub refuses on publish — plus provenance:
 
 | Attribute                       | Value                                                       |
 | ------------------------------- | ----------------------------------------------------------- |
@@ -267,6 +268,9 @@ The original body and attributes, untouched, plus provenance:
 | `werken-dl-detail`              | JSON of the `detail` a `TerminalEventError` carried, if any |
 | `werken-dl-ordering-key`        | The original ordering key, if it had one                    |
 | `werken-dl-dropped-attributes`  | Count of the original's attributes dropped to fit, if any   |
+| `werken-dl-schema-name`         | The original's `googclient_schemaname`, if it had a schema  |
+| `werken-dl-schema-revision`     | The original's `googclient_schemarevisionid`, likewise      |
+| `werken-dl-schema-encoding`     | The original's `googclient_schemaencoding`, likewise        |
 
 `throw new TerminalEventError("unknown shipment", { shipmentId })` puts `{"shipmentId":"..."}` in
 `werken-dl-detail`, so the context you attached is there when you come to triage it.
@@ -281,6 +285,13 @@ capped at 100 attributes, so if the original was already at the limit its own at
 dropped — provenance first, then the `ce-*` envelope that redrive republishes from — and
 `werken-dl-dropped-attributes` reports how many went.
 Neither ever fails the publish: losing the message is worse than losing its diagnostics.
+
+The `goog` rule is the same kind of limit. Every message from a schema-attached topic arrives with
+Pub/Sub's own `googclient_schema*` attributes, and a publish carrying any key that starts with
+`goog` is rejected with `INVALID_ARGUMENT` — so forwarding them verbatim would make every
+dead-letter from such a topic fail and redeliver forever. They are dropped, and the schema details
+come through as `werken-dl-schema-*` instead, since the body is still written against that schema.
+The emulator accepts these keys, so this only ever showed in production.
 
 The ordering key is carried as **provenance, not as a live ordering key**. Republishing under a real
 one would require the dead-letter topic to be built with `messageOrdering` and would serialise
@@ -687,20 +698,21 @@ Behaviour that matters:
 - **A writer schema that does not exist dead-letters.** When the Schema Service answers NOT_FOUND,
   the reference cannot become valid on redelivery: on a schema-attached topic Pub/Sub validated the
   message against that revision, so it has been deleted since; on a topic without a schema, Pub/Sub
-  sets no schema attributes, so the reference was forged. It fails as a decode failure and takes
+  sets no schema attributes, so the reference did not come from Pub/Sub. It fails as a decode failure and takes
   `validation.onDecodeFailure` (default `dead-letter`), whatever `strict` says.
 - **Schema metadata is all-or-nothing.** On a schema-attached topic Pub/Sub sets the schema name,
   revision and encoding together, so a partial set is rejected rather than treated as an
   unschematised topic, and an encoding that is neither `JSON` nor `BINARY` is rejected rather than
   guessed at.
-- **Schema metadata is checked, not trusted.** The `googclient_schema*` attributes are ordinary
-  attributes: on a topic with **no** schema attached, a publisher can set them to anything and
-  Pub/Sub delivers them as sent. So each one must have the shape Pub/Sub gives it — a name of the
+- **Schema metadata is checked, not trusted.** Pub/Sub reserves attribute keys beginning with `goog`
+  and rejects a publish that sets one, so in production the `googclient_schema*` attributes come
+  from Pub/Sub. The emulator does not enforce that: on a topic with **no** schema it delivers
+  publisher-set values as sent. So, whatever the broker, each one must have the shape Pub/Sub gives it — a name of the
   form `projects/<project>/schemas/<schema>`, a plain revision id, and exactly `JSON` or `BINARY` —
   and a message that fails is malformed: it takes `validation.onDecodeFailure` (default
   `dead-letter`), not `onSchemaUnavailable`, since redelivering it can never help.
-- **Match the full schema name in `readerTypeFor`.** A shape check cannot tell a forged but
-  well-formed schema reference from a real one, and the name is what picks the writer schema a body
+- **Match the full schema name in `readerTypeFor`.** A shape check cannot tell a well-formed but
+  bogus schema reference from a real one, and the name is what picks the writer schema a body
   is read against. Look the name up exactly, as above, rather than matching a suffix.
 
 > ⚠️ **Pub/Sub's `JSON` encoding is Avro JSON, not plain JSON.** A nullable union is

@@ -1,5 +1,6 @@
 import { RpcException } from "@nestjs/microservices";
 import type { PubSubClientLike, TopicLike } from "./options.js";
+import { SCHEMA_ATTRIBUTES } from "./schema/attributes.js";
 import type { IncomingMessage } from "./types.js";
 
 /**
@@ -88,6 +89,15 @@ export const DEAD_LETTER_ATTRIBUTES = {
    * limit. Absent when none were — which is every ordinary message.
    */
   droppedAttributes: "werken-dl-dropped-attributes",
+  /**
+   * The schema the original was delivered with, from its `googclient_schema*` attributes. Those
+   * cannot be forwarded under their own names (see deadLetterAttributes), but the body is forwarded
+   * unmodified, so redrive tooling still needs to know which schema it was written against. Absent
+   * for a message from a topic without a schema.
+   */
+  schemaName: "werken-dl-schema-name",
+  schemaRevision: "werken-dl-schema-revision",
+  schemaEncoding: "werken-dl-schema-encoding",
 } as const;
 
 /** Publishes terminal messages to an explicitly configured Pub/Sub topic. */
@@ -134,9 +144,33 @@ function deadLetterAttributes(request: DeadLetterRequest): Record<string, string
     // built with messageOrdering, and would serialise dead-letter publishes per key — a slow path
     // made slower exactly when things are already going wrong.
     ...(orderingKey === undefined || orderingKey === "" ? {} : { [DEAD_LETTER_ATTRIBUTES.orderingKey]: orderingKey }),
+    ...schemaProvenance(request.message.attributes),
   };
 
-  return withinAttributeLimit(request.message.attributes, provenance);
+  // Pub/Sub refuses a publish carrying an attribute key that begins with "goog", case-insensitively
+  // (INVALID_ARGUMENT). Those are the broker's own — every message delivered from a schema-attached
+  // topic carries googclient_schema* — so forwarding the original's attributes verbatim made the
+  // dead-letter publish fail for exactly those messages, and a failed dead-letter publish nacks:
+  // the poison message redelivered forever. The emulator accepts such keys, so only production
+  // showed it. Dropped here, before the attribute-limit accounting, which then sees only what is
+  // actually forwarded. fromEntries defines rather than assigns, so a `__proto__` key survives.
+  const forwarded = Object.fromEntries(
+    Object.entries(request.message.attributes).filter(([key]) => !RESERVED_ATTRIBUTE_PREFIX.test(key)),
+  ) as Record<string, string>;
+
+  return withinAttributeLimit(forwarded, provenance);
+}
+
+const RESERVED_ATTRIBUTE_PREFIX = /^goog/i;
+
+/** Re-exposes the broker's schema attributes under werken-owned names, when the original had any. */
+function schemaProvenance(original: Readonly<Record<string, string>>): Record<string, string> {
+  const pairs: Array<[string, string | undefined]> = [
+    [DEAD_LETTER_ATTRIBUTES.schemaName, original[SCHEMA_ATTRIBUTES.name]],
+    [DEAD_LETTER_ATTRIBUTES.schemaRevision, original[SCHEMA_ATTRIBUTES.revision]],
+    [DEAD_LETTER_ATTRIBUTES.schemaEncoding, original[SCHEMA_ATTRIBUTES.encoding]],
+  ];
+  return Object.fromEntries(pairs.filter((pair): pair is [string, string] => pair[1] !== undefined && pair[1] !== ""));
 }
 
 /**

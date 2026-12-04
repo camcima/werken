@@ -250,6 +250,19 @@ describe("topic resolution", () => {
     expect(published[0].topic).toBe("explicit-topic");
   });
 
+  // A resolver backed by a plain object returns an inherited Function for a type named "constructor"
+  // or "toString". Without this check it slipped past the undefined/"" test and surfaced as a
+  // TypeError from inside the SDK — and, with ordering on, blocked the whole ordering key.
+  test.each([
+    ["an inherited Function", (type: string) => (({}) as Record<string, string>)[type]],
+    ["a number", () => 42 as unknown as string],
+    ["whitespace", () => "  "],
+  ])("fails clearly when the resolver returns %s", async (_label, topicResolver) => {
+    const { publisher } = publisherWith({ topicResolver: topicResolver as (type: string) => string | undefined });
+
+    await expect(publisher.publish({ type: "constructor", data: {} })).rejects.toThrow(/no topic resolved/);
+  });
+
   test("fails clearly when no topic can be resolved for a type", async () => {
     const { publisher } = publisherWith({ topicResolver: () => undefined });
 
