@@ -398,6 +398,9 @@ import { Pool } from "pg";
 import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// Required, not optional: pg emits 'error' when an idle pooled client loses its backend, and with
+// no listener that throws and kills the worker without draining. The pool replaces the client.
+pool.on("error", (error) => console.error("idle Postgres client failed", error));
 
 const executor: SqlExecutor = {
   execute: async (sql, params) => {

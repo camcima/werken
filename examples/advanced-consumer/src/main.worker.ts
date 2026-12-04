@@ -1,9 +1,9 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { Pool } from "pg";
 import { WerkenPubSubTransport } from "@werken/nestjs-google-pubsub";
 import { WorkerModule, requireDatabaseUrl, requireEnv } from "./worker.module.js";
 import { createPgExecutor } from "./adapters/outbound/pg-executor.js";
+import { createPgPool } from "./adapters/outbound/pg-pool.js";
 import { readerTypesFor } from "./schema/reader-types.js";
 
 /**
@@ -17,7 +17,7 @@ async function bootstrap() {
   // instance reach both consumers below — the projection through DI, the dedup marker through the
   // executor — so they are genuinely Mode A against one database rather than two pools that happen
   // to share a URL.
-  const pool = new Pool({ connectionString: requireDatabaseUrl() });
+  const pool = createPgPool(requireDatabaseUrl());
 
   const projectId = requireEnv("GCP_PROJECT_ID", "The GCP project holding the subscription.");
 

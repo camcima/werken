@@ -1,9 +1,10 @@
 import { Module } from "@nestjs/common";
 import type { DynamicModule } from "@nestjs/common";
-import { Pool } from "pg";
+import type { Pool } from "pg";
 import { ShipmentEventsConsumer } from "./adapters/inbound/shipment-events.consumer.js";
 import { ShipmentProjection } from "./domain/ports.js";
 import { PG_POOL, PgShipmentProjection } from "./adapters/outbound/pg-projection.js";
+import { createPgPool } from "./adapters/outbound/pg-pool.js";
 
 @Module({
   controllers: [ShipmentEventsConsumer],
@@ -27,7 +28,7 @@ export class WorkerModule {
       providers: [
         {
           provide: PG_POOL,
-          useFactory: () => pool ?? new Pool({ connectionString: requireDatabaseUrl() }),
+          useFactory: () => pool ?? createPgPool(requireDatabaseUrl()),
         },
       ],
       exports: [PG_POOL],
