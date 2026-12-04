@@ -168,25 +168,24 @@ function assertIdentifier(name: string): string {
 export interface InMemoryIdempotencyStoreOptions {
   now?: () => number;
   /**
-   * LRU bound on the number of markers held. Default 100,000.
+   * Optional LRU bound on the number of markers held. Unbounded when omitted.
    *
-   * Evicting a marker that is still live means a later duplicate of that event is processed again,
-   * so size it above the number of distinct events this consumer sees within one TTL. The bound
-   * exists because expiry alone cannot keep memory in check: it is lazy, and with the default
-   * seven-day TTL nothing expires at all for the first week.
+   * Opt-in, not defaulted, because the two failure modes trade against each other and only the
+   * caller knows which is worse: evicting a marker that is still live means a later duplicate of
+   * that event is processed again, while holding every marker lets a producer emitting unique ids
+   * at volume grow the heap without limit. Expiry alone does not cap memory — it is lazy, and with
+   * the default seven-day TTL nothing expires for the first week. If you set it, size it above the
+   * number of distinct events this consumer sees within one TTL, or call prune() periodically.
    */
   maxEntries?: number;
 }
-
-const DEFAULT_IN_MEMORY_MAX_ENTRIES = 100_000;
 
 /**
  * Process-local store. Useful for tests and single-instance consumers; it cannot de-duplicate
  * across replicas, so it is not a production answer for a scaled-out worker pool.
  *
- * Bounded by construction, like the router's and the schema cache's LRUs: the keys are chosen by
- * producers, so an unbounded map lets one producer emitting unique ids at volume grow the heap
- * until the worker crashes — and a crash redelivers every in-flight message, which only feeds it.
+ * Unbounded unless `maxEntries` is set. The keys are chosen by producers, so a long-lived process
+ * should either set that bound or call prune() on a schedule; see `maxEntries` for the trade-off.
  */
 export class InMemoryIdempotencyStore implements IdempotencyStore {
   private readonly seen = new Map<string, number>();
@@ -195,11 +194,11 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
 
   constructor(options: InMemoryIdempotencyStoreOptions = {}) {
     this.now = options.now ?? Date.now;
-    const maxEntries = options.maxEntries ?? DEFAULT_IN_MEMORY_MAX_ENTRIES;
-    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) {
-      throw new Error(`werken: maxEntries must be a positive integer, got ${JSON.stringify(options.maxEntries)}`);
+    const maxEntries = options.maxEntries;
+    if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries <= 0)) {
+      throw new Error(`werken: maxEntries must be a positive integer, got ${JSON.stringify(maxEntries)}`);
     }
-    this.maxEntries = maxEntries;
+    this.maxEntries = maxEntries ?? Number.POSITIVE_INFINITY;
   }
 
   async tryRecord(key: IdempotencyKey, ttlMs: number): Promise<boolean> {

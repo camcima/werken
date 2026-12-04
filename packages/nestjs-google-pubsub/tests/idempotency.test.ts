@@ -91,6 +91,16 @@ describe("NoopIdempotencyStore", () => {
  * and the schema cache's LRUs.
  */
 describe("InMemoryIdempotencyStore size bound", () => {
+  // Eviction trades a live marker (a reprocessed duplicate) for bounded memory, and only the caller
+  // knows which is worse, so the store never evicts unless asked to.
+  test("never evicts when maxEntries is not set", async () => {
+    const store = new InMemoryIdempotencyStore();
+    const keys = Array.from({ length: 1_000 }, (_, i) => ({ consumer: "c", source: "s", id: `e-${i}` }));
+    for (const key of keys) await store.tryRecord(key, 60_000);
+
+    for (const key of keys) expect(await store.has(key)).toBe(true);
+  });
+
   test("evicts the least recently used key once maxEntries is exceeded", async () => {
     const store = new InMemoryIdempotencyStore({ maxEntries: 2 });
     await store.tryRecord(key({ id: "a" }), 60_000);
@@ -103,14 +113,6 @@ describe("InMemoryIdempotencyStore size bound", () => {
     expect(await store.has(key({ id: "a" }))).toBe(true);
     expect(await store.has(key({ id: "b" }))).toBe(false);
     expect(await store.has(key({ id: "c" }))).toBe(true);
-  });
-
-  test("is bounded by default", async () => {
-    const store = new InMemoryIdempotencyStore();
-    for (let i = 0; i <= 100_000; i++) await store.tryRecord(key({ id: String(i) }), 60_000);
-
-    expect(await store.has(key({ id: "0" }))).toBe(false);
-    expect(await store.has(key({ id: "100000" }))).toBe(true);
   });
 
   test.each([[0], [-1], [1.5], [Number.NaN]])("refuses a maxEntries of %s", (maxEntries) => {
