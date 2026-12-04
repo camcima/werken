@@ -71,13 +71,29 @@ describe("withEventFields", () => {
 
   // The text is built from producer-controlled values — `no handler registered for <ce-type>` — and
   // a container log pipeline treats every line as its own entry. An unescaped newline would let a
-  // producer forge whole log records, so control characters are escaped in the text as they
-  // already are in the JSON suffix.
+  // producer forge whole log records, so control characters are escaped in the text, the same way
+  // they are in the JSON suffix.
   test("escapes control characters in the text so a producer cannot start a new log line", () => {
     const forged = 'x\n{"severity":"ERROR","message":"forged"}\r\u001b[2K';
     const line = withEventFields(`werken: nacking at unhandled: no handler registered for ${forged}`, message());
 
     expect(line).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
     expect(line).toContain("x\\u000a{");
+  });
+
+  // JSON.stringify escapes only code units below U+0020, so DEL, the C1 controls (U+0085 is a line
+  // break to Python's splitlines and Java's readLine; U+009B is 8-bit CSI) and U+2028/U+2029 used to
+  // reach the log raw through the producer-controlled attributes in the suffix.
+  test("escapes control characters in the JSON suffix too, keeping it parseable to the same values", () => {
+    const hostile = "a\u007fb\u0085c\u009b2Kd\u2028e\u2029f\ng";
+    const line = withEventFields(
+      "werken: something happened",
+      message({ attributes: { ...message().attributes, "ce-type": hostile, "ce-id": `id-${hostile}` } }),
+    );
+
+    expect(line).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
+    const json = JSON.parse(line.slice(line.indexOf("{")));
+    expect(json.ceType).toBe(hostile);
+    expect(json.ceId).toBe(`id-${hostile}`);
   });
 });
