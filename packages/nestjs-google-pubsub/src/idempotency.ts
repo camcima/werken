@@ -251,6 +251,12 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
  *
  * It warns loudly at construction rather than silently doing nothing, because the failure mode —
  * duplicate side effects under redelivery — is invisible until it has already happened.
+ *
+ * "Every message is treated as new" describes this store, not the whole pipeline. The pipeline
+ * still coalesces concurrent deliveries that share a `(consumer, ce-source, ce-id)` key in-process:
+ * while one is being handled, another arriving at the same instance takes its outcome without
+ * running the handler. Sequential redeliveries are reprocessed; overlapping ones are not, and a
+ * producer reusing a `ce-id` across distinct events can have the second acked unprocessed.
  */
 export class NoopIdempotencyStore implements IdempotencyStore {
   constructor(logger: Pick<Console, "warn"> = console) {

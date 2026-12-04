@@ -366,6 +366,20 @@ new WerkenPubSubTransport({
 `consumer` is part of the key on purpose: two services consuming the same event must each process
 it once, not once between them.
 
+The full key is `(consumer, ce-source, ce-id)`, and the last two are whatever the producer wrote.
+Pub/Sub does not attest who published a message, so **every principal that can publish to a topic
+is fully trusted to choose those values**: one that reuses another producer's `ce-source` and
+`ce-id` can get that producer's real event skipped as a duplicate on every subscription that reads
+the topic. When producers are not mutually trusted, give each its own topic, or scope publish IAM so
+each can only reach its own.
+
+Concurrent deliveries that share a key are also coalesced **in process, whether or not a store is
+configured**: while one delivery of `(consumer, ce-source, ce-id)` is being handled, another arriving
+at the same instance waits for it and takes its outcome, without running the handler. That closes the
+check-then-record window for Pub/Sub's own concurrent redeliveries. It also means a producer that
+reuses a `ce-id` across distinct events — a CloudEvents contract violation — can have the second
+one acked unprocessed if both are in flight together, even with no store at all.
+
 The executor is resolved **per message**, which is what lets you move from Mode A to Mode B later
 without changing anything else.
 
