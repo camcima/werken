@@ -286,6 +286,67 @@ describe("structured detail and ordering provenance", () => {
  * oversized provenance attribute would redeliver the poison message into the same failure forever.
  * The emulator enforces none of these, so only a unit test can hold the line.
  */
+/**
+ * Pub/Sub refuses a publish whose attribute keys begin with "goog" (case-insensitive) — the service
+ * answers INVALID_ARGUMENT, as several projects that copied received attributes into a new publish
+ * have found. A message delivered from a schema-attached topic always carries googclient_schema*,
+ * so forwarding its attributes verbatim made every such dead-letter publish fail, and a failed
+ * dead-letter publish nacks: the poison message redelivered forever. The emulator accepts the keys,
+ * which is why this can only be pinned here rather than in an integration test.
+ */
+describe("broker-reserved attributes", () => {
+  const publish = async (request: Partial<Parameters<PubSubDeadLetterPublisher["publish"]>[0]> = {}) => {
+    const { published, topic } = fakeTopic();
+    const publisher = new PubSubDeadLetterPublisher({ topic: () => topic } as never, "dead-letters");
+    await publisher.publish({
+      message: incoming(),
+      reason: "unknown shipment",
+      stage: "handler",
+      subscription: "orders-consumer",
+      timestamp: new Date("2026-08-03T10:00:00.000Z"),
+      ...request,
+    } as never);
+    return published[0];
+  };
+
+  const schemaMessage = () =>
+    incoming({
+      attributes: {
+        ...incoming().attributes,
+        googclient_schemaname: "projects/p/schemas/shipment-events",
+        googclient_schemarevisionid: "0511e442",
+        googclient_schemaencoding: "JSON",
+        GOOGclient_whatever: "mixed case is reserved too",
+        "app-attribute": "kept",
+      },
+    });
+
+  test("never forwards an attribute whose key starts with goog", async () => {
+    const sent = await publish({ message: schemaMessage() });
+
+    expect(Object.keys(sent.attributes).filter((k) => /^goog/i.test(k))).toEqual([]);
+    expect(sent.attributes["app-attribute"]).toBe("kept");
+    expect(sent.attributes["ce-type"]).toBe(TYPE);
+  });
+
+  // Redrive tooling still needs to know which schema the unmodified body was written with.
+  test("carries the schema metadata as werken provenance instead", async () => {
+    const sent = await publish({ message: schemaMessage() });
+
+    expect(sent.attributes[DEAD_LETTER_ATTRIBUTES.schemaName]).toBe("projects/p/schemas/shipment-events");
+    expect(sent.attributes[DEAD_LETTER_ATTRIBUTES.schemaRevision]).toBe("0511e442");
+    expect(sent.attributes[DEAD_LETTER_ATTRIBUTES.schemaEncoding]).toBe("JSON");
+  });
+
+  test("adds no schema provenance for a message from a topic without a schema", async () => {
+    const sent = await publish();
+
+    expect(sent.attributes).not.toHaveProperty(DEAD_LETTER_ATTRIBUTES.schemaName);
+    expect(sent.attributes).not.toHaveProperty(DEAD_LETTER_ATTRIBUTES.schemaRevision);
+    expect(sent.attributes).not.toHaveProperty(DEAD_LETTER_ATTRIBUTES.schemaEncoding);
+  });
+});
+
 describe("Pub/Sub attribute limits", () => {
   const publishWith = async (request: Partial<Parameters<PubSubDeadLetterPublisher["publish"]>[0]>) => {
     const { published, topic } = fakeTopic();

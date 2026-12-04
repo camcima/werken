@@ -145,8 +145,9 @@ describe("strict mode", () => {
 /**
  * Verified against the emulator: on a schema-attached topic Pub/Sub sets googclient_schemaname,
  * googclient_schemarevisionid and googclient_schemaencoding together, for both JSON and BINARY
- * topics, overwriting anything the publisher sent. On a topic with no schema it delivers whatever
- * the publisher set, verbatim (see schema-forged-attributes.integration.test.ts). A partial set
+ * topics, overwriting anything the publisher sent. On a topic with no schema the emulator delivers
+ * whatever the publisher set, verbatim (see schema-forged-attributes.integration.test.ts); real
+ * Pub/Sub rejects publisher-set `goog` keys outright. A partial set
  * therefore did not come from Pub/Sub's schema support: it means something is wrong rather than
  * that the topic is unschematised, and guessing which half to trust is how a message gets read
  * against the wrong shape.
@@ -186,9 +187,9 @@ describe("incoherent schema metadata", () => {
 });
 
 /**
- * On a topic with no schema attached, the googclient_* attributes are whatever the publisher set
- * (see schema-forged-attributes.integration.test.ts), so they are checked for the shape Pub/Sub
- * gives them before anything is built from them.
+ * Real Pub/Sub rejects publisher-set `goog` attribute keys, but the emulator delivers them verbatim
+ * on a topic with no schema (see schema-forged-attributes.integration.test.ts). So they are checked
+ * for the shape Pub/Sub gives them before anything is built from them, whatever the broker.
  *
  * A value of the wrong shape is a malformed message, not a schema that is temporarily out of reach:
  * it must fail as a plain SchemaDecodeError (onDecodeFailure, dead-letter by default) and never as
@@ -268,7 +269,8 @@ describe("malformed schema metadata", () => {
  * NOT_FOUND from the Schema Service is not an availability problem. On a topic with a schema,
  * Pub/Sub validated the message against that exact revision and overwrites any publisher-supplied
  * reference, so a missing revision was deleted since; on a topic without one, Pub/Sub sets no
- * schema attributes, so the reference was forged. Neither becomes readable on redelivery, so both
+ * schema attributes, so the reference did not come from Pub/Sub (only the emulator lets a publisher
+ * set them). Neither becomes readable on redelivery, so both
  * fail as decode failures (dead-letter by default) instead of nacking forever.
  */
 describe("a writer schema that does not exist", () => {
