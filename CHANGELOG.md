@@ -2,6 +2,27 @@
 
 ## [0.9.0](https://github.com/camcima/werken/compare/v0.8.0...v0.9.0) (2026-12-04)
 
+One change, and it is to a peer dependency: werken now requires `@google-cloud/pubsub` 6. Nothing in
+werken's own API changes.
+
+**Check before you upgrade**
+
+- **Upgrade `@google-cloud/pubsub` to 6.x alongside werken.** The peer range moves from `^5.0.0` to
+  `^6.0.0`. pubsub 6's only breaking change is a minimum of Node 22, which werken already required,
+  so a consumer already on Node 22 or later needs no other change. Every SDK behaviour werken relies
+  on — graceful drain, flow control, ack deadlines, schema lookups, ordered publishing — was
+  re-checked against 6.4.1 and is unchanged.
+
+**Also**
+
+- pubsub 6 brings `@opentelemetry/core` 2.x, which fixes CVE-2026-54285 (unbounded `baggage`
+  extraction) in your dependency tree. werken never extracts baggage, but other code in your process
+  might.
+- werken is now tested on Node 22, 24 and 26.
+- The NestJS peer range is unchanged at `^11.0.0`. NestJS 11.2.5 and later fix two
+  `@nestjs/microservices` advisories (GHSA-m8vh-jmq9-5rjg, GHSA-96h4-vgxj-gvm2); staying on a current
+  11.x is recommended.
+
 ### Features
 
 * **pubsub:** require @google-cloud/pubsub 6 and move NestJS to 11.2.12 ([f300424](https://github.com/camcima/werken/commit/f3004247579ee19d159cbb0a9d193660fba6ded0))
