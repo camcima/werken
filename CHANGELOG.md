@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.9.0](https://github.com/camcima/werken/compare/v0.8.0...v0.9.0) (2026-12-04)
+
+### Features
+
+* **pubsub:** require @google-cloud/pubsub 6 and move NestJS to 11.2.12 ([f300424](https://github.com/camcima/werken/commit/f3004247579ee19d159cbb0a9d193660fba6ded0))
+
 ## [0.8.0](https://github.com/camcima/werken/compare/v0.7.1...v0.8.0) (2026-12-04)
 
 A minor rather than a patch, although every commit below is a `fix:`. Several of them refuse
