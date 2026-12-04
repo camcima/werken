@@ -168,29 +168,38 @@ function assertIdentifier(name: string): string {
 export interface InMemoryIdempotencyStoreOptions {
   now?: () => number;
   /**
-   * Optional LRU bound on the number of markers held. Unbounded when omitted.
+   * Optional LRU hard cap on the number of markers held. Unset by default.
    *
-   * Opt-in, not defaulted, because the two failure modes trade against each other and only the
-   * caller knows which is worse: evicting a marker that is still live means a later duplicate of
-   * that event is processed again, while holding every marker lets a producer emitting unique ids
-   * at volume grow the heap without limit. Expiry alone does not cap memory — it is lazy, and with
-   * the default seven-day TTL nothing expires for the first week. If you set it, size it above the
-   * number of distinct events this consumer sees within one TTL, or call prune() periodically.
+   * Expired markers are swept automatically, so without a cap the store holds only markers that are
+   * still live. What a cap adds is a ceiling on the live set itself — against a producer emitting
+   * unique ids at volume within one TTL — and the price is that evicting a live marker processes a
+   * later duplicate of that event again. Opt-in for that reason: only the caller knows which failure
+   * is worse. If you set it, size it above the number of distinct events seen within one TTL.
    */
   maxEntries?: number;
 }
+
+/** Below this size an automatic sweep is not worth a pass over the map. */
+const MIN_SWEEP_SIZE = 1_024;
 
 /**
  * Process-local store. Useful for tests and single-instance consumers; it cannot de-duplicate
  * across replicas, so it is not a production answer for a scaled-out worker pool.
  *
- * Unbounded unless `maxEntries` is set. The keys are chosen by producers, so a long-lived process
- * should either set that bound or call prune() on a schedule; see `maxEntries` for the trade-off.
+ * Memory is bounded by the live set: expired markers are swept as the store grows, and a live marker
+ * is never dropped unless `maxEntries` is set. Within one TTL the live set itself is unbounded,
+ * exactly as a SQL table would be; see `maxEntries` for the trade-off of capping it.
  */
 export class InMemoryIdempotencyStore implements IdempotencyStore {
   private readonly seen = new Map<string, number>();
   private readonly now: () => number;
   private readonly maxEntries: number;
+  /**
+   * The size at which the next automatic sweep runs. Doubled from the post-sweep size each time, so
+   * a sweep — a full pass over the map — is paid for by at least as many inserts as it visits, and
+   * recording stays O(1) amortised however large the store gets.
+   */
+  private sweepAt = MIN_SWEEP_SIZE;
 
   constructor(options: InMemoryIdempotencyStoreOptions = {}) {
     this.now = options.now ?? Date.now;
@@ -205,6 +214,9 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     const id = idempotencyKeyToString(key);
     if (this.isLive(id)) return false;
     this.seen.set(id, this.now() + ttlMs);
+    // Expiry is otherwise lazy — a marker leaves only when its own key is looked up again — so
+    // without this a long-lived process would keep every marker it ever wrote, live or not.
+    if (this.seen.size >= this.sweepAt) this.prune();
     while (this.seen.size > this.maxEntries) {
       const oldest = this.seen.keys().next();
       if (oldest.done === true) break;
@@ -217,7 +229,10 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     return this.isLive(idempotencyKeyToString(key));
   }
 
-  /** Drops expired entries. Call periodically if the process is long-lived. */
+  /**
+   * Drops expired entries now. The store also does this on its own as it grows, so calling it is
+   * only ever an early release of memory, never a requirement.
+   */
   prune(): number {
     const now = this.now();
     let removed = 0;
@@ -227,6 +242,7 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
         removed++;
       }
     }
+    this.sweepAt = Math.max(MIN_SWEEP_SIZE, this.seen.size * 2);
     return removed;
   }
 

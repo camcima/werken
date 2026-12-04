@@ -90,6 +90,35 @@ describe("NoopIdempotencyStore", () => {
  * on this store grew without limit until it ran out of heap. It is now bounded like the router's
  * and the schema cache's LRUs.
  */
+/**
+ * Expiry used to be lazy: a marker left the map only when its own key came back or someone called
+ * prune(), and nothing in the library calls prune(). So a long-lived process kept every marker it
+ * ever wrote, live or not. Sweeping expired markers as the map grows caps memory at the live set
+ * without ever evicting a marker that is still live — which would reprocess its event.
+ */
+describe("InMemoryIdempotencyStore automatic expiry", () => {
+  test("sweeps expired markers as new keys are recorded, without prune() or a lookup", async () => {
+    let now = 0;
+    const store = new InMemoryIdempotencyStore({ now: () => now });
+    for (let i = 0; i < 3_000; i++) await store.tryRecord(key({ id: `old-${i}` }), 10);
+
+    now = 100;
+    for (let i = 0; i < 3_001; i++) await store.tryRecord(key({ id: `new-${i}` }), 60_000);
+
+    // Nothing expired is left for a manual prune to find: the store already swept the 3,000.
+    expect(store.prune()).toBe(0);
+  });
+
+  test("never sweeps a marker that is still live", async () => {
+    let now = 0;
+    const store = new InMemoryIdempotencyStore({ now: () => now });
+    for (let i = 0; i < 5_000; i++) await store.tryRecord(key({ id: `e-${i}` }), 60_000);
+
+    now = 30_000;
+    for (let i = 0; i < 5_000; i++) expect(await store.has(key({ id: `e-${i}` }))).toBe(true);
+  });
+});
+
 describe("InMemoryIdempotencyStore size bound", () => {
   // Eviction trades a live marker (a reprocessed duplicate) for bounded memory, and only the caller
   // knows which is worse, so the store never evicts unless asked to.
