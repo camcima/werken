@@ -92,7 +92,9 @@ git push origin main
 ## Phase 2 — tag & publish
 
 Phase 2 takes no version argument. `--no-increment` means "publish what Phase 1 already committed",
-so there is nothing here to keep in sync with the version — and nothing to get wrong.
+so there is nothing here to keep in sync with the version — and nothing to get wrong. It first checks
+that the committed version is not already tagged, locally or on the remote, and stops with a
+pointer to Phase 1 if it is: release-it itself only warns and keeps prompting.
 
 The simplest path prompts for npm's authentication interactively, which avoids racing a one-time
 password's ~30 second expiry. **Run it in a real terminal of your own**, not through a tool that
