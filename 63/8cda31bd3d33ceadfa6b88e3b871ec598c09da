@@ -1,0 +1,23 @@
+packages/cloudevents/README.md
+  s_cb0c73d95ce929::t_70912e3c7783ed 43-48
+packages/cloudevents/src/to-attributes.ts
+  s_cb0c73d95ce929::t_6898c3a1c6fc96 12-15,18-21,66-75
+packages/cloudevents/tests/to-attributes.test.ts
+  s_cb0c73d95ce929::t_c278734ba3b2d3 34-56,152-162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "638cda31bd3d33ceadfa6b88e3b871ec598c09da",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
