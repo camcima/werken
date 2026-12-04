@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/camcima/werken/compare/v0.9.0...v0.9.1) (2026-12-04)
+
+### Bug Fixes
+
+* **release:** refuse release:publish when the version is already tagged ([b283775](https://github.com/camcima/werken/commit/b283775a11dbb4871592fd2acbb3956c644331b5))
+* **release:** run the npm publish outside release-it so it gets a terminal ([fd7cd4c](https://github.com/camcima/werken/commit/fd7cd4cc3f929c8e26584d94e8b680f65cc828ac))
+
 ## [0.9.0](https://github.com/camcima/werken/compare/v0.8.0...v0.9.0) (2026-12-04)
 
 One change, and it is to a peer dependency: werken now requires `@google-cloud/pubsub` 6. Nothing in
