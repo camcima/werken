@@ -1,0 +1,21 @@
+packages/nestjs-google-pubsub/src/schema/avro-codec.ts
+  s_cb0c73d95ce929::t_7e0ab8e289b6c6 198-203
+packages/nestjs-google-pubsub/tests/avro-codec.test.ts
+  s_cb0c73d95ce929::t_0e37f6839cda33 63-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6a4cf49df0919fe975bb9b0d12d0bca12d6fe5f8",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
