@@ -1,0 +1,21 @@
+examples/minimal-consumer/src/worker.module.ts
+  s_cb0c73d95ce929::t_e2f3d3a2498622 14-16,20-34
+examples/minimal-consumer/tests/shipment-events.consumer.test.ts
+  s_cb0c73d95ce929::t_ae75ef9bc92360 2,105-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "10fec453c3960bb14e386712cf762a958e1dbb5a",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
