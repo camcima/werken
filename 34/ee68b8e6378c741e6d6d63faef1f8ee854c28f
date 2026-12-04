@@ -1,0 +1,39 @@
+CHANGELOG.md
+  s_9009e3389e9a06::t_3385fc487d2181 3-8
+examples/advanced-consumer/package.json
+  s_8ad8d6f46b8e24::t_6d74a3f6e2a5ab 3
+examples/minimal-consumer/package.json
+  s_8ad8d6f46b8e24::t_fdc1ce02f02cb1 3
+examples/publisher/package.json
+  s_8ad8d6f46b8e24::t_c0c5e7a63db7dd 3
+package.json
+  s_8ad8d6f46b8e24::t_6c824f3c711549 60
+packages/cloudevents/package.json
+  s_8ad8d6f46b8e24::t_e4bdc34458560c 3
+packages/nestjs-google-pubsub/package.json
+  s_8ad8d6f46b8e24::t_08ab574a1df670 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "34ee68b8e6378c741e6d6d63faef1f8ee854c28f",
+  "prompts": {},
+  "sessions": {
+    "s_8ad8d6f46b8e24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06ab840f-f072-4409-84fd-afe8a04563fd",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    },
+    "s_9009e3389e9a06": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "a9b916ca-4492-4543-8946-55584bfbf16f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
