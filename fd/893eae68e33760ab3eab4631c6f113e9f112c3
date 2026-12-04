@@ -1,0 +1,19 @@
+packages/nestjs-google-pubsub/tests/integration/sql-idempotency.integration.test.ts
+  s_cb0c73d95ce929::t_f43c6b3977fa88 33-35,49-53,55,120,122-124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd893eae68e33760ab3eab4631c6f113e9f112c3",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
