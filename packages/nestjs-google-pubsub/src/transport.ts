@@ -300,11 +300,12 @@ export class WerkenPubSubTransport
     this.draining = true;
     const startedAt = Date.now();
 
-    // 1. Stop taking new work. Only the message listener comes off, so nothing new is leased while
-    //    draining. The error listener stays until the stream is actually closed: an EventEmitter
-    //    throws when it emits 'error' with nothing listening, which would turn a broker hiccup
-    //    mid-shutdown into a crash.
-    this.subscription?.removeAllListeners("message");
+    // 1. Stop taking new work — by the `draining` flag, which handleMessage checks, and NOT by
+    //    removing the 'message' listener. The SDK closes the subscriber the moment its last
+    //    'message' listener goes, and its default close nacks every message it holds, including
+    //    the ones whose handlers are still running here. A nacked message ignores a later ack, so
+    //    every handler that finished during the drain would have its ack discarded and its work
+    //    redelivered. The listeners all come off in step 4, once the subscription is closed.
 
     // 2. Await in-flight handlers, bounded.
     const timeoutMs = this.options.shutdownDrainTimeoutMs ?? DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS;
@@ -406,8 +407,10 @@ export class WerkenPubSubTransport
   }
 
   private async handleMessage(message: IncomingMessage): Promise<void> {
-    // Anything arriving after the drain began is left unacked so Pub/Sub redelivers it to a live
-    // instance rather than this one abandoning it.
+    // Anything arriving after the drain began is left alone: the stream stays open until step 4 of
+    // the drain, so it keeps delivering. Nacking now would hand the message straight back to this
+    // same stream, burning delivery attempts on an instance that is shutting down. Held instead,
+    // it is nacked by the subscription's close() and redelivered to a live instance.
     if (this.draining) return;
 
     const tracked = this.processMessage(message);
