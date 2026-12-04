@@ -1,0 +1,37 @@
+examples/advanced-consumer/package.json
+  s_cb0c73d95ce929::t_f553db766b0dc0 17
+  s_cb0c73d95ce929::t_af2bfce42cc566 14-16
+packages/nestjs-google-pubsub/package.json
+  s_cb0c73d95ce929::t_f553db766b0dc0 77
+README.md
+  s_cb0c73d95ce929::t_03cc2051ec85c1 886-887
+packages/nestjs-google-pubsub/tests/publisher.test.ts
+  s_cb0c73d95ce929::t_03cc2051ec85c1 316-318
+packages/nestjs-google-pubsub/src/publisher.ts
+  s_cb0c73d95ce929::t_03cc2051ec85c1 195-200
+package.json
+  s_cb0c73d95ce929::t_f553db766b0dc0 32-36
+examples/minimal-consumer/package.json
+  s_cb0c73d95ce929::t_f553db766b0dc0 16
+  s_cb0c73d95ce929::t_af2bfce42cc566 13-15
+examples/publisher/package.json
+  s_cb0c73d95ce929::t_f553db766b0dc0 13
+pnpm-lock.yaml
+  s_cb0c73d95ce929::t_d5acf383b914f8 30-31,33-34,36-37,39-40,42-43,114-115,117-118,120-121,123-124,144-145,147-148,150-151,153-154,168-169,182-183,186,189,192,375-377,379-381,383-385,387-389,391-397,598-599,611-612,629-630,665-666,1755-1757,1759-1761,1796-1798,1800-1802,1804-1806,2396-2398,2477-2479,3058,3062,3064,3066,3068,3070-3080,3082,3086-3088,3275,3287,3289,3298,3300,3302-3303,3311,3313-3314,3317,4263,4271,4273-4274,4314,4318-4320,4325,4329,4331-4332,4335,4337,4341,4908,5014
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f3004247579ee19d159cbb0a9d193660fba6ded0",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
