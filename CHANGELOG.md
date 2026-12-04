@@ -2,6 +2,56 @@
 
 ## [0.8.0](https://github.com/camcima/werken/compare/v0.7.1...v0.8.0) (2026-12-04)
 
+A minor rather than a patch, although every commit below is a `fix:`. Several of them refuse
+configuration that used to start, or dead-letter messages that used to be nacked or acked, so the
+number is the signal to read this section before upgrading.
+
+**Upgrade for this one if you dead-letter from a schema-attached topic.** Pub/Sub rejects a publish
+carrying an attribute key that begins with `goog`, and every message from a schema-attached topic
+arrives with Pub/Sub's own `googclient_schema*` attributes. The dead-letter publish forwarded them
+verbatim, so in production it failed for those messages and the poison message redelivered
+forever. The emulator accepts such keys, so this never showed in testing.
+
+**Check before you upgrade**
+
+- **More configuration is refused at startup.** A transport with no `@EventPattern` handler — which
+  used to ack and discard every message while reporting healthy — now fails to start, as do a blank
+  `deadLetterTopic` (for example `PUBSUB_DEAD_LETTER_TOPIC=` declared but empty) and, when
+  `idempotency` is configured, a missing or blank `idempotency.consumer`.
+- **Dead-lettered copies no longer carry `goog`-prefixed attributes.** The schema the original was
+  delivered with comes through as `werken-dl-schema-name`, `werken-dl-schema-revision` and
+  `werken-dl-schema-encoding` instead. Redrive tooling that read `googclient_schema*` from the
+  dead-letter topic must read these.
+- **Schema attributes are validated, not trusted.** The name must look like
+  `projects/<project>/schemas/<id>`, the revision like a plain id, and the encoding must be exactly
+  `JSON` or `BINARY` (lower-case `json` used to be accepted). A malformed set now fails as a decode
+  failure and takes `validation.onDecodeFailure` (default dead-letter) instead of nacking forever.
+- **A writer schema the Schema Service reports as NOT_FOUND dead-letters.** It used to count as
+  "unavailable" and take `onSchemaUnavailable` (default nack). A missing revision cannot become
+  readable on redelivery; outages, timeouts and permission errors still nack.
+- **An Avro BINARY body with trailing bytes after the record dead-letters** instead of being acked.
+- **Stricter input checks throw.** `toPubSubAttributes` (and `harness.emit(..., { id: "" })`) throw
+  `EnvelopeValidationError` for an empty id, source or type; a custom `encode` returning a padded or
+  newline-terminated `datacontenttype` throws; and a `topicResolver` returning anything but a
+  non-blank string gets werken's "no topic resolved" error instead of reaching the SDK.
+- **The lateness histogram skips implausible `ce-time` values.** Negative lateness (producer clock
+  skew) and lateness beyond 31 days are counted on a new `werken.event.lateness.skipped{route,
+  reason}` counter instead of being recorded.
+
+**Also**
+
+- `InMemoryIdempotencyStore` sweeps expired markers automatically as it grows, so a long-lived
+  process no longer keeps every marker it ever wrote; a new opt-in `maxEntries` caps the live set.
+  A live marker is never evicted unless you set it.
+- The JSON part of every pipeline log line now escapes C1 controls and U+2028/U+2029, closing the
+  remaining log-forging gap; schema names and revisions in log lines are escaped too.
+- A throwing `close` or `error` listener no longer breaks `close()` or the worker, and a message
+  that was already acked is never nacked afterwards.
+- Skipped duplicates now log at debug, which never reached the logger before.
+- The test harness accepts `idempotency: { store: undefined }` without dropping to the no-op store,
+  and closes its module when startup fails.
+- `ctx.time` is documented as producer-asserted; `ctx.publishTime` is the broker's.
+
 ### Bug Fixes
 
 * **cloudevents:** refuse to serialise an empty id, source or type ([638cda3](https://github.com/camcima/werken/commit/638cda31bd3d33ceadfa6b88e3b871ec598c09da))
