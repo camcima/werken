@@ -45,7 +45,11 @@ async function bootstrap() {
     },
 
     validation: { onInvalidEnvelope: "dead-letter", onDecodeFailure: "dead-letter" },
-    onUnhandledPattern: "ack",
+    // Dead-letter, not ack. The catch-all `com.example.shipment.*` route already takes every type
+    // on this stream, so only off-contract types reach this policy — a producer's typo such as
+    // `com.example.shipments.ready.v1`, say. Acking would destroy those with no log and no copy to
+    // redrive; on the dead-letter topic they are visible, and recoverable once the producer is fixed.
+    onUnhandledPattern: "dead-letter",
 
     flowControl: { maxOutstandingMessages: 100, maxOutstandingBytes: 50 * 1024 * 1024 },
     ackDeadline: { initialMs: 60_000, maxExtensionMs: 600_000 },

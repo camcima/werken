@@ -16,16 +16,19 @@ const DEFINITION = readFileSync(
 );
 const WRITER = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema);
 
-const TOPICS: Record<string, string> = {
-  "com.example.shipment.ready.v1": "shipment-events",
-  "com.example.shipment.cancelled.v1": "shipment-events",
-};
+// A Map, not an object literal: an object inherits from Object.prototype, so a lookup for a type
+// named "constructor" or "toString" would return a Function rather than undefined. In a relay that
+// reads the type from a database row or a request, that is producer-chosen input.
+const TOPICS = new Map<string, string>([
+  ["com.example.shipment.ready.v1", "shipment-events"],
+  ["com.example.shipment.cancelled.v1", "shipment-events"],
+]);
 
 export function buildPublisher(client: PubSubClientLike): EventPublisher {
   return createEventPublisher({
     source: "https://example.com/shipping",
     client,
-    topicResolver: (type) => TOPICS[type],
+    topicResolver: (type) => TOPICS.get(type),
 
     /**
      * Avro JSON, which is what Pub/Sub's `JSON` encoding means — a nullable union is
