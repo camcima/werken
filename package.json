@@ -23,7 +23,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "release": "release-it",
-    "release:publish": "GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token)} release-it --no-increment --config .release-it.publish.json",
+    "release:publish": "GITHUB_TOKEN=${GITHUB_TOKEN:-$(gh auth token)} release-it --no-increment --config .release-it.publish.json && sh scripts/publish.sh",
     "security:secrets": "gitleaks detect --no-banner",
     "security:audit": "pnpm audit",
     "prepare": "lefthook install"
