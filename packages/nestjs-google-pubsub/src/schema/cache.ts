@@ -1,6 +1,6 @@
-export interface SchemaRevisionCacheOptions<T> {
-  /** Loads a value for a revision key. Called at most once per key per TTL window. */
-  fetch: (key: string) => Promise<T>;
+interface BaseCacheOptions<T, R> {
+  /** Loads a value for a revision. Called at most once per key per TTL window. */
+  fetch: (revision: R) => Promise<T>;
   /** LRU bound. Default 200. */
   maxEntries?: number;
   /** Entry lifetime, so schema corrections get picked up. Default 1 hour. */
@@ -15,6 +15,16 @@ export interface SchemaRevisionCacheOptions<T> {
    */
   onResult?: (result: "hit" | "miss") => void;
 }
+
+/**
+ * `keyOf` turns a revision reference into its cache key, and must be injective: two references that
+ * share a key share a cached value, which for a schema means decoding one revision's bytes against
+ * another's writer type. A string reference can serve as its own key, so `keyOf` is optional only
+ * there; a structured one has to say how it is keyed rather than fall back to `String(ref)`, which
+ * would collapse every object onto "[object Object]".
+ */
+export type SchemaRevisionCacheOptions<T, R = string> = BaseCacheOptions<T, R> &
+  (R extends string ? { keyOf?: (revision: R) => string } : { keyOf: (revision: R) => string });
 
 export interface SchemaCacheStats {
   hits: number;
@@ -36,16 +46,20 @@ const DEFAULT_SCHEMA_CACHE_TTL_MS = 3_600_000;
  * independently, so a name-keyed cache would decode a new revision's bytes against a stale writer
  * schema — silent corruption rather than a loud failure.
  */
-export class SchemaRevisionCache<T> {
+export class SchemaRevisionCache<T, R = string> {
   private readonly entries = new Map<string, Entry<T>>();
   private readonly inFlight = new Map<string, Promise<T>>();
   private readonly maxEntries: number;
   private readonly ttlMs: number;
   private readonly now: () => number;
+  private readonly keyOf: (revision: R) => string;
   private hits = 0;
   private misses = 0;
 
-  constructor(private readonly options: SchemaRevisionCacheOptions<T>) {
+  constructor(private readonly options: SchemaRevisionCacheOptions<T, R>) {
+    // The conditional type guarantees keyOf is present whenever R is not a string, so the fallback
+    // only ever stringifies a string.
+    this.keyOf = options.keyOf ?? ((revision) => String(revision));
     this.maxEntries = options.maxEntries ?? DEFAULT_MAX_CACHED_REVISIONS;
     this.ttlMs = options.ttlMs ?? DEFAULT_SCHEMA_CACHE_TTL_MS;
     this.now = options.now ?? Date.now;
@@ -55,7 +69,8 @@ export class SchemaRevisionCache<T> {
     return { hits: this.hits, misses: this.misses };
   }
 
-  async get(key: string): Promise<T> {
+  async get(revision: R): Promise<T> {
+    const key = this.keyOf(revision);
     const entry = this.entries.get(key);
     if (entry !== undefined && entry.expiresAt > this.now()) {
       // Re-insert to mark most-recently-used; Map preserves insertion order.
@@ -79,7 +94,7 @@ export class SchemaRevisionCache<T> {
     this.misses++;
     this.options.onResult?.("miss");
     const pending = this.options
-      .fetch(key)
+      .fetch(revision)
       .then((value) => {
         this.store(key, value);
         return value;

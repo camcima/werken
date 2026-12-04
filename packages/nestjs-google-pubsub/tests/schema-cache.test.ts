@@ -27,6 +27,22 @@ describe("caching", () => {
   });
 });
 
+describe("structured references", () => {
+  // The codec caches by {name, revision} rather than a joined string, so the cache has to key by a
+  // derived string while still handing fetch the reference itself.
+  test("keys by keyOf and hands fetch the reference it was given", async () => {
+    const fetch = vi.fn(async (ref: { id: string }) => `compiled:${ref.id}`);
+    const cache = new SchemaRevisionCache<string, { id: string }>({ fetch, keyOf: (ref) => ref.id });
+
+    expect(await cache.get({ id: "a" })).toBe("compiled:a");
+    expect(await cache.get({ id: "a" })).toBe("compiled:a");
+    expect(await cache.get({ id: "b" })).toBe("compiled:b");
+
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenNthCalledWith(1, { id: "a" });
+  });
+});
+
 describe("single-flight", () => {
   // Without this, a cold start under load fires one Schema Service call per in-flight message.
   test("concurrent misses on one revision make a single fetch", async () => {

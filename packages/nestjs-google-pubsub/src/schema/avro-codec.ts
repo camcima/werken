@@ -1,4 +1,5 @@
 import avro from "avsc";
+import { escapeControlCharacters } from "../logging.js";
 import { SchemaRevisionCache } from "./cache.js";
 
 /** Schema metadata Pub/Sub attaches to a message. See `SCHEMA_ATTRIBUTES` for the wire names. */
@@ -40,6 +41,40 @@ export interface AvroCodecOptions {
   onCacheResult?: (result: "hit" | "miss") => void;
 }
 
+/** One revision of one schema, as Pub/Sub names it on a message. */
+export interface SchemaRevisionRef {
+  readonly name: string;
+  readonly revision: string;
+}
+
+/**
+ * The cache key for a schema revision.
+ *
+ * JSON rather than `name@revision`: joining the two with a delimiter is not injective once either
+ * half can contain it, and these values come off the message. `{name: "a@b", revision: "c"}` and
+ * `{name: "a", revision: "b@c"}` would share a key and so a cached writer type. Schema metadata is
+ * shape-checked before it gets here, but the key should not depend on that check to be correct.
+ */
+export function schemaRevisionKey(ref: SchemaRevisionRef): string {
+  return JSON.stringify([ref.name, ref.revision]);
+}
+
+/**
+ * The `name@revisionId` form the Schema Service accepts, built only at that boundary and in text
+ * meant for people. It is never parsed back into its halves.
+ */
+function revisionQualifiedName(ref: SchemaRevisionRef): string {
+  return `${ref.name}@${ref.revision}`;
+}
+
+/**
+ * The same, for log lines and error messages. These values come off the message, and a raw newline
+ * in a log line lets a producer forge whole records; see `escapeControlCharacters`.
+ */
+function describeRevision(ref: SchemaRevisionRef): string {
+  return escapeControlCharacters(revisionQualifiedName(ref));
+}
+
 /** The writer and reader types plus the resolver that reads writer bytes into the reader's shape. */
 interface ResolvedSchema {
   writerType: avro.Type;
@@ -48,13 +83,14 @@ interface ResolvedSchema {
 }
 
 export class AvroCodec {
-  private readonly cache: SchemaRevisionCache<ResolvedSchema>;
+  private readonly cache: SchemaRevisionCache<ResolvedSchema, SchemaRevisionRef>;
   private readonly strict: boolean;
 
   constructor(private readonly options: AvroCodecOptions) {
     this.strict = options.strict ?? true;
-    this.cache = new SchemaRevisionCache<ResolvedSchema>({
-      fetch: (revisionQualifiedName) => this.resolve(revisionQualifiedName),
+    this.cache = new SchemaRevisionCache<ResolvedSchema, SchemaRevisionRef>({
+      fetch: (ref) => this.resolve(ref),
+      keyOf: schemaRevisionKey,
       maxEntries: options.maxCachedRevisions,
       ttlMs: options.cacheTtlMs,
       now: options.now,
@@ -70,10 +106,11 @@ export class AvroCodec {
       return parsePlainJson(body);
     }
 
-    const key = `${schema.name}@${schema.revision}`;
+    const ref: SchemaRevisionRef = { name: schema.name, revision: schema.revision };
+    const described = describeRevision(ref);
     let resolved: ResolvedSchema;
     try {
-      resolved = await this.cache.get(key);
+      resolved = await this.cache.get(ref);
     } catch (error) {
       // `strict` governs exactly one failure: the writer schema could not be fetched, which is an
       // availability problem. A missing reader type, a definition that is not valid Avro, and a
@@ -92,9 +129,9 @@ export class AvroCodec {
         // different responses.
         throw error instanceof SchemaDecodeError
           ? error
-          : new SchemaDecodeError(`could not resolve writer schema ${key}: ${asMessage(error)}`, error);
+          : new SchemaDecodeError(`could not resolve writer schema ${described}: ${asMessage(error)}`, error);
       }
-      this.options.logger?.warn(`werken: falling back to plain JSON for ${key}: ${asMessage(error)}`);
+      this.options.logger?.warn(`werken: falling back to plain JSON for ${described}: ${asMessage(error)}`);
       return parsePlainJson(body);
     }
 
@@ -108,28 +145,27 @@ export class AvroCodec {
       }
       return readThroughResolver(resolved, body);
     } catch (error) {
-      throw new SchemaDecodeError(`could not decode message against ${key}`, error);
+      throw new SchemaDecodeError(`could not decode message against ${described}`, error);
     }
   }
 
-  private async resolve(revisionQualifiedName: string): Promise<ResolvedSchema> {
-    const schemaName = revisionQualifiedName.split("@")[0];
-    const readerType = this.options.readerTypeFor(schemaName);
+  private async resolve(ref: SchemaRevisionRef): Promise<ResolvedSchema> {
+    const readerType = this.options.readerTypeFor(ref.name);
     if (readerType === undefined) {
-      throw new SchemaDecodeError(`no reader type registered for schema ${schemaName}`);
+      throw new SchemaDecodeError(`no reader type registered for schema ${escapeControlCharacters(ref.name)}`);
     }
 
     // An unknown revision is the normal steady state while a producer rolls out ahead of its
     // consumers, so this is debug rather than warn.
-    this.options.logger?.debug(`werken: resolving writer schema ${revisionQualifiedName}`);
+    this.options.logger?.debug(`werken: resolving writer schema ${describeRevision(ref)}`);
 
     let definition: string;
     try {
-      definition = await this.options.fetchWriterSchema(revisionQualifiedName);
+      definition = await this.options.fetchWriterSchema(revisionQualifiedName(ref));
     } catch (error) {
       // Marked, so decode() can tell this apart from everything else that can go wrong here. It is
       // the only failure `strict: false` is allowed to fall back on.
-      throw new WriterSchemaUnavailableError(revisionQualifiedName, error);
+      throw new WriterSchemaUnavailableError(describeRevision(ref), error);
     }
 
     const writerType = avro.Type.forSchema(JSON.parse(definition) as avro.Schema);

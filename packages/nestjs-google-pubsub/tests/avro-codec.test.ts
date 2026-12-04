@@ -1,7 +1,7 @@
 import avro from "avsc";
 import { describe, expect, test, vi } from "vitest";
 import { SchemaDecodeError, WriterSchemaUnavailableError } from "@werken/nestjs-google-pubsub";
-import { AvroCodec } from "@werken/nestjs-google-pubsub/internal";
+import { AvroCodec, schemaRevisionKey } from "@werken/nestjs-google-pubsub/internal";
 
 const WRITER_V1 = {
   type: "record",
@@ -223,6 +223,63 @@ describe("caching", () => {
 
     // SPIKE-0 confirmed pubsub.schema() accepts `name@revisionId`.
     expect(fetchWriterSchema).toHaveBeenCalledWith(`${NAME}@${REV1}`);
+  });
+});
+
+// The cache key used to be `${name}@${revision}`, split back apart on the first "@". Neither step is
+// injective once either half can contain an "@", so two different revisions could share one cached
+// writer type — the silent mis-decode that keying by revision exists to prevent.
+describe("cache key", () => {
+  test("keeps two references apart even when joining them with @ would not", () => {
+    expect(schemaRevisionKey({ name: "a@b", revision: "c" })).not.toBe(
+      schemaRevisionKey({ name: "a", revision: "b@c" }),
+    );
+  });
+
+  test("gives the same reference the same key", () => {
+    expect(schemaRevisionKey({ name: NAME, revision: REV1 })).toBe(schemaRevisionKey({ name: NAME, revision: REV1 }));
+  });
+
+  test("hands readerTypeFor the schema name exactly as Pub/Sub sent it", async () => {
+    const readerTypeFor = vi.fn(() => READER);
+    const codec = codecWith({ readerTypeFor });
+
+    await codec.decode(
+      avro.Type.forSchema(WRITER_V1 as avro.Schema).toBuffer({ id: "e1", station: null }),
+      meta("BINARY"),
+    );
+
+    expect(readerTypeFor).toHaveBeenCalledWith(NAME);
+  });
+});
+
+/**
+ * The schema name and revision come off the message, so a raw control character in either would let
+ * a producer forge log records. Whatever else rejects such a value, nothing the codec logs may carry
+ * one through.
+ */
+describe("log lines", () => {
+  test("escape control characters in the schema name and revision", async () => {
+    const debug = vi.fn();
+    const warn = vi.fn();
+    const codec = codecWith({
+      strict: false,
+      logger: { debug, warn },
+      fetchWriterSchema: async () => {
+        throw new Error("schema service unavailable");
+      },
+    });
+
+    await codec
+      .decode(Buffer.from(JSON.stringify({ id: "e1" })), {
+        name: `${NAME}\nforged`,
+        revision: `${REV1}\u2028forged`,
+        encoding: "JSON",
+      })
+      .catch(() => undefined);
+
+    const lines = [...debug.mock.calls, ...warn.mock.calls].map(([line]) => String(line));
+    for (const line of lines) expect(line).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
   });
 });
 
