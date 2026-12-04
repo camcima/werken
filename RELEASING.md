@@ -17,8 +17,10 @@ Both phases use [release-it](https://github.com/release-it/release-it) +
   tag, push, or publish.
 - **Phase 2** uses [`.release-it.publish.json`](./.release-it.publish.json) with `--no-increment`
   (no bump): it tags `v<version>`, **pushes the tag itself** (`git.push`), creates a **GitHub
-  release** named `v<version>` (`github.release`), and publishes through
-  [`scripts/publish.sh`](./scripts/publish.sh). release-it's own npm plugin is disabled
+  release** named `v<version>` (`github.release`). The publish itself is
+  [`scripts/publish.sh`](./scripts/publish.sh), which `pnpm run release:publish` runs right after
+  release-it finishes — not as a release-it hook, because hooks never get a terminal for npm's
+  authentication challenge (see Footguns). release-it's own npm plugin is disabled
   (`npm.publish: false`) so the publish goes through that script's `--filter "./packages/*"`
   allowlist, which is what stops an example that forgot `"private": true` from reaching npm.
   The CHANGELOG holds the notes; the GitHub release body is generated from it.
@@ -94,10 +96,10 @@ so there is nothing here to keep in sync with the version — and nothing to get
 
 The simplest path prompts for npm's authentication interactively, which avoids racing a one-time
 password's ~30 second expiry. **Run it in a real terminal of your own**, not through a tool that
-runs commands without a TTY (an agent's shell, a `!`-prefixed command in Claude Code, a CI step):
-without one pnpm cannot prompt, and the publish fails after the tag and GitHub release already
-exist. Depending on your npm account, the challenge is either a one-time password or a browser
-approval — pnpm prints a link and a QR code; open it and approve before the command can finish.
+runs commands without a TTY (an agent's shell, a `!`-prefixed command in Claude Code, a CI step).
+`release:publish` runs release-it first, then `scripts/publish.sh` in the same terminal; depending on
+your npm account, the challenge is either a one-time password or a browser approval — pnpm prints
+a link and a QR code; open it and approve before the command can finish.
 
 ```bash
 git checkout main
@@ -109,10 +111,13 @@ pnpm run build && pnpm test          # dist/ must exist — `files` ships only d
 pnpm run release:publish
 ```
 
-For automation, pass the code in and skip the prompts. Generate it immediately before running:
+For automation, run release-it without prompts, then pass a one-time password to the publish.
+Generate it immediately before running. An account that authenticates by browser approval cannot
+publish without a terminal at all.
 
 ```bash
-NPM_OTP=123456 pnpm exec release-it --no-increment --ci --config .release-it.publish.json
+pnpm exec release-it --no-increment --ci --config .release-it.publish.json
+NPM_OTP=123456 sh scripts/publish.sh
 ```
 
 Either way release-it pushes the tag and creates the GitHub release — there is no separate
@@ -147,15 +152,19 @@ npm pack "@werken/nestjs-google-pubsub@$VERSION" --silent | xargs tar -tzf | hea
 - **Don't run `pnpm run release -- … --ci`.** pnpm forwards the literal `--`, which yargs treats as
   "end of options", so `--ci` is parsed as a positional and release-it stays **interactive** (then
   hangs in a non-TTY shell). Use `pnpm exec release-it <version> --ci`.
-- **npm will ask for a one-time password, and `--ci` cannot prompt for it.** A package being
-  created for the first time always triggers the challenge, and accounts set to "auth and writes"
-  get it on every publish. release-it runs its hooks non-interactively, so pnpm fails with
-  `ERR_PNPM_OTP_NON_INTERACTIVE` **after the tag has already been created**. Pass the code through
-  `NPM_OTP`, and generate it immediately before running — codes expire in about 30 seconds.
-- **Phase 2 needs an interactive terminal even without `--ci`.** `pnpm run release:publish` started
-  from a shell with no TTY — an agent's tool, Claude Code's `!` prefix — fails exactly as above, with
-  `ERR_PNPM_OTP_NON_INTERACTIVE` after the tag and GitHub release are already created. This happened
-  on 0.7.0 and again on 0.8.0. Run Phase 2 in your own terminal; to recover, see Troubleshooting.
+- **Never move the publish back into a release-it hook.** release-it 21 runs a string hook through
+  `child_process.exec`, which pipes stdin, stdout and stderr — so a hook never has a terminal, however
+  the release was started. npm's challenge cannot be shown and pnpm fails with
+  `ERR_PNPM_OTP_NON_INTERACTIVE` **after the tag and GitHub release already exist**. Until 0.9.0 the
+  publish was an `after:release` hook, and it failed this way on 0.7.0, 0.8.0 and 0.9.0 even from a
+  real terminal. `release:publish` now chains `scripts/publish.sh` after release-it instead, and a
+  pnpm script passes its terminal through.
+- **npm will ask for authentication, and nothing without a terminal can answer it.** A package
+  being created for the first time always triggers the challenge, and accounts set to "auth and
+  writes" get it on every publish. Run Phase 2 in your own terminal; without one (CI, an agent's
+  shell, Claude Code's `!` prefix) only a one-time password passed through `NPM_OTP` works, and
+  codes expire in about 30 seconds. To recover a release that tagged but did not publish, see
+  Troubleshooting.
 - **pnpm's ✅ is not proof the version is on the registry.** Check `npm view @werken/<pkg> versions`
   rather than trusting the publish output: on 0.7.0 and 0.7.1 the version only appeared once the
   browser approval was completed, though pnpm had already reported success. Even after a real
@@ -177,8 +186,8 @@ orphaned one, and release forward.
 re-run Phase 2 — already-published packages are skipped.
 
 **The tag and the GitHub release exist, but npm does not have the version.** Phase 2 got as far as
-publishing and stopped there — typically `ERR_PNPM_OTP_NON_INTERACTIVE` from a shell with no TTY, or
-an authentication challenge that was never approved. Do **not** re-run `pnpm run release:publish`:
+publishing and stopped there — typically `ERR_PNPM_OTP_NON_INTERACTIVE` (no terminal for npm's
+challenge), or a challenge that was never approved. Do **not** re-run `pnpm run release:publish`:
 it would try to create the tag and the release again. From the tagged commit, in your own terminal,
 build and run only the publish step, then approve npm's challenge when it appears:
 
@@ -186,7 +195,7 @@ build and run only the publish step, then approve npm's challenge when it appear
 git checkout "v$(node -p "require('./package.json').version")"   # or stay on main if it is the tag
 pnpm install --frozen-lockfile
 pnpm run build                         # dist/ must match the tag — it is what ships
-pnpm -r --filter "./packages/*" publish --no-git-checks
+sh scripts/publish.sh                  # the same publish release:publish runs, --filter included
 ```
 
 Already-published packages are skipped, so this is safe to repeat. Then run the verify block above.
