@@ -152,6 +152,48 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))(
       expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.reason]).toMatch(/schema revision/);
       expect(handled).toEqual([]);
     }, 60_000);
+
+    // A well-formed forgery passes the shape check: a real schema name and a revision id that has
+    // the right shape but does not exist. The Schema Service answers NOT_FOUND (verified against the
+    // emulator: gRPC code 5), and that used to count as "unavailable" — nack, forever. Nothing about
+    // it changes on redelivery, so it is now a decode failure and dead-letters.
+    test("dead-letters a well-formed forged reference to a revision that does not exist", async () => {
+      const handled: unknown[] = [];
+      transport = new WerkenPubSubTransport({
+        projectId: PROJECT,
+        subscription: transportSubId,
+        deadLetterTopic: deadLetterTopicId,
+        schemaRegistry: { readerTypeFor: (name) => (name === schemaName ? READER : undefined) },
+        createClient: () => new PubSub({ projectId: PROJECT }) as unknown as PubSubClientLike,
+      });
+      transport.addHandler(TYPE, ((data: unknown) => void handled.push(data)) as never, true);
+      await new Promise<void>((resolve, reject) => {
+        transport?.listen((error?: unknown) => (error ? reject(error) : resolve()));
+      });
+
+      const deadLetters = receive(pubsub, deadLetterSubId, 1);
+      await pubsub.topic(transportTopicId).publishMessage({
+        data: Buffer.from(JSON.stringify({ id: "e1" })),
+        attributes: {
+          ...toPubSubAttributes({
+            specversion: "1.0",
+            id: "01931b7c-3f2a-7000-8000-00000000f0g4",
+            source: "https://example.test/service",
+            type: TYPE,
+            datacontenttype: "application/json",
+            extensions: {},
+          }),
+          googclient_schemaname: schemaName,
+          googclient_schemarevisionid: "deadbeef",
+          googclient_schemaencoding: "JSON",
+        },
+      });
+      const [dead] = await deadLetters;
+
+      expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.stage]).toBe("decode");
+      expect(dead.attributes[DEAD_LETTER_ATTRIBUTES.reason]).toMatch(/does not exist/);
+      expect(handled).toEqual([]);
+    }, 60_000);
   },
 );
 

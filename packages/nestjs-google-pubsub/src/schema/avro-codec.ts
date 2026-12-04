@@ -163,6 +163,17 @@ export class AvroCodec {
     try {
       definition = await this.options.fetchWriterSchema(revisionQualifiedName(ref));
     } catch (error) {
+      // NOT_FOUND is an answer, not an outage. On a topic with a schema, Pub/Sub validated the
+      // message against this exact revision and overwrites any publisher-supplied reference (verified
+      // against the emulator), so a missing revision has been deleted since. On a topic without one,
+      // Pub/Sub sets no schema attributes at all, so the reference was forged. Neither becomes
+      // readable on redelivery: it is a decode failure, not a reason to nack forever.
+      if (isNotFound(error)) {
+        throw new SchemaDecodeError(
+          `writer schema ${escapeControlCharacters(describeRevision(ref))} does not exist`,
+          error,
+        );
+      }
       // Marked, so decode() can tell this apart from everything else that can go wrong here. It is
       // the only failure `strict: false` is allowed to fall back on.
       throw new WriterSchemaUnavailableError(describeRevision(ref), error);
@@ -174,9 +185,10 @@ export class AvroCodec {
 }
 
 /**
- * The writer schema could not be fetched: a Schema Service outage, a client without schema support,
- * or a revision that has not propagated yet. An availability problem rather than evidence that the
- * message cannot be read, which is why it is the one case `strict: false` may fall back on.
+ * The writer schema could not be fetched: a Schema Service outage, a timeout, a permission problem,
+ * or a client without schema support. An availability problem rather than evidence that the message
+ * cannot be read, which is why it is the one case `strict: false` may fall back on. A revision the
+ * Schema Service reports as NOT_FOUND is not this: it fails as a plain SchemaDecodeError.
  *
  * Exported because the distinction outlives this module: `MessagePipeline` routes it through
  * `validation.onSchemaUnavailable` (default nack) rather than `onDecodeFailure`, since redelivering
@@ -294,4 +306,11 @@ function parsePlainJson(body: Buffer): unknown {
 
 function asMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** gRPC status 5. The Pub/Sub client surfaces Schema Service errors with a numeric `code`. */
+const GRPC_NOT_FOUND = 5;
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === GRPC_NOT_FOUND;
 }

@@ -48,8 +48,9 @@ export interface ValidationOptions {
    */
   onDecodeFailure?: RejectionPolicy;
   /**
-   * The writer schema could not be *fetched* — a Schema Service outage, a revision that has not
-   * propagated, a client without schema support. Default 'nack'.
+   * The writer schema could not be *fetched* — a Schema Service outage, a timeout, a permission
+   * problem, a client without schema support. Default 'nack'. A revision that does not exist
+   * (NOT_FOUND) is not covered: it is a decode failure and takes `onDecodeFailure`.
    *
    * Deliberately separate from `onDecodeFailure`, and deliberately not defaulted to it: nothing is
    * known to be wrong with the message, so the next delivery will very likely decode it. Dead-

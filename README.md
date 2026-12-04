@@ -669,8 +669,8 @@ Behaviour that matters:
 - **An unknown revision is normal**, not an error — a producer rolling out ahead of its consumers is
   the expected steady state. Logged at debug.
 - **`strict` covers one failure, not all of them.** It decides what happens when the writer schema
-  cannot be _fetched_ — a Schema Service outage, a client without schema support, a revision that has
-  not propagated. `strict: false` decodes the body as plain JSON in that case, trading correctness
+  cannot be _fetched_ — a Schema Service outage, a timeout, a client without schema support.
+  `strict: false` decodes the body as plain JSON in that case, trading correctness
   for availability. It does **not** loosen anything else: a missing reader type, a definition that is
   not valid Avro, and a writer the reader cannot resolve stay fatal whatever `strict` says, because
   there the schema is known and the message still cannot be read correctly.
@@ -684,6 +684,11 @@ Behaviour that matters:
   `validation.onSchemaUnavailable` (default `nack`) rather than `onDecodeFailure`. Nothing is known
   to be wrong with the message, so redelivering costs a retry while dead-lettering costs a manual
   redrive of everything in flight during the outage.
+- **A writer schema that does not exist dead-letters.** When the Schema Service answers NOT_FOUND,
+  the reference cannot become valid on redelivery: on a schema-attached topic Pub/Sub validated the
+  message against that revision, so it has been deleted since; on a topic without a schema, Pub/Sub
+  sets no schema attributes, so the reference was forged. It fails as a decode failure and takes
+  `validation.onDecodeFailure` (default `dead-letter`), whatever `strict` says.
 - **Schema metadata is all-or-nothing.** On a schema-attached topic Pub/Sub sets the schema name,
   revision and encoding together, so a partial set is rejected rather than treated as an
   unschematised topic, and an encoding that is neither `JSON` nor `BINARY` is rejected rather than

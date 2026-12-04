@@ -264,6 +264,60 @@ describe("malformed schema metadata", () => {
   });
 });
 
+/**
+ * NOT_FOUND from the Schema Service is not an availability problem. On a topic with a schema,
+ * Pub/Sub validated the message against that exact revision and overwrites any publisher-supplied
+ * reference, so a missing revision was deleted since; on a topic without one, Pub/Sub sets no
+ * schema attributes, so the reference was forged. Neither becomes readable on redelivery, so both
+ * fail as decode failures (dead-letter by default) instead of nacking forever.
+ */
+describe("a writer schema that does not exist", () => {
+  const grpcError = (code: number, message: string) => Object.assign(new Error(message), { code });
+
+  test("fails as a decode failure, not as an unavailable schema", async () => {
+    const codec = codecWith({
+      fetchWriterSchema: async () => {
+        throw grpcError(5, "5 NOT_FOUND: Schema not found");
+      },
+    });
+
+    const failure = await codec.decode(Buffer.from("{}"), meta("JSON")).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(SchemaDecodeError);
+    expect(failure).not.toBeInstanceOf(WriterSchemaUnavailableError);
+    expect(String((failure as Error).message)).toMatch(/does not exist/);
+  });
+
+  // strict: false falls back only for availability failures, and this is not one.
+  test("is not softened by strict: false", async () => {
+    const codec = codecWith({
+      strict: false,
+      logger: { debug: vi.fn(), warn: vi.fn() },
+      fetchWriterSchema: async () => {
+        throw grpcError(5, "5 NOT_FOUND: Schema not found");
+      },
+    });
+
+    await expect(codec.decode(Buffer.from(JSON.stringify({ id: "e1" })), meta("JSON"))).rejects.not.toBeInstanceOf(
+      WriterSchemaUnavailableError,
+    );
+  });
+
+  test.each([
+    [14, "UNAVAILABLE"],
+    [4, "DEADLINE_EXCEEDED"],
+    [7, "PERMISSION_DENIED"],
+  ])("still treats gRPC code %s (%s) as unavailable", async (code, name) => {
+    const codec = codecWith({
+      fetchWriterSchema: async () => {
+        throw grpcError(code, `${code} ${name}`);
+      },
+    });
+
+    await expect(codec.decode(Buffer.from("{}"), meta("JSON"))).rejects.toBeInstanceOf(WriterSchemaUnavailableError);
+  });
+});
+
 describe("caching", () => {
   test("fetches a revision once across many messages", async () => {
     const fetchWriterSchema = vi.fn(async () => JSON.stringify(WRITER_V1));

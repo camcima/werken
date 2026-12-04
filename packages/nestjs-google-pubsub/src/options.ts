@@ -30,8 +30,9 @@ export interface SchemaRegistryOptions {
    */
   readerTypeFor: (schemaName: string) => avro.Type | undefined;
   /**
-   * Fail closed if a writer schema cannot be *fetched* — a Schema Service outage, a client without
-   * schema support, a revision that has not propagated. Default true.
+   * Fail closed if a writer schema cannot be *fetched* — a Schema Service outage, a timeout, a
+   * client without schema support. Default true. A revision the Schema Service reports as not
+   * existing is not a fetch failure: it always fails as a decode failure.
    *
    * `false` trades correctness for availability on that one failure only, decoding the body as
    * plain JSON instead. It does not loosen anything else: a missing reader type, a definition that
