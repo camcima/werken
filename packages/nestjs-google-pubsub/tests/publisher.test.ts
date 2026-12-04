@@ -313,8 +313,9 @@ describe("ordering", () => {
     expect(published[0].orderingKey).toBe("custom");
   });
 
-  // messageOrdering is inert in the SDK as of 5.3.1, so this pins the option Werken passes, not any
-  // behaviour it buys — kept so a client that starts enforcing it again does not find it missing.
+  // messageOrdering does not decide ordering in the SDK (6.4.1 reads it only to refuse publish
+  // hedging), so this pins the option Werken passes, not any behaviour it buys — kept so a client
+  // that starts enforcing it does not find it missing.
   test("constructs the topic with messageOrdering enabled", async () => {
     const { publisher, published } = publisherWith({ ordering: true });
     await publisher.publish({ type: TYPE, data: {}, subject: "thing-42" });

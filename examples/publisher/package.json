@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@google-cloud/pubsub": "^5.0.0",
+    "@google-cloud/pubsub": "^6.0.0",
     "@werken/nestjs-google-pubsub": "workspace:*",
     "avsc": "^5.7.9"
   }
