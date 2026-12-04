@@ -15,6 +15,11 @@ export interface CloudEventEnvelope {
   /**
    * Occurrence time. Undefined when the producer omitted `ce-time`; the transport substitutes the
    * Pub/Sub publish time, which this package deliberately does not know about.
+   *
+   * Producer-asserted and unbounded: `parseEnvelope` checks that it is a real RFC 3339 instant, not
+   * that it is plausible, so anything from year 0000 to 9999 comes through. Never anchor ordering,
+   * conflict resolution or retention on it; the broker-assigned publish time (`ctx.publishTime` in
+   * `@werken/nestjs-google-pubsub`) is the one a producer cannot choose.
    */
   readonly time?: Date;
   readonly datacontenttype: string;

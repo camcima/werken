@@ -68,7 +68,7 @@ de-duplication, tracing, draining — happens around the handler.
 - **Wildcard routing** — exact, suffix wildcard and catch-all patterns with deterministic precedence.
   Ambiguous or unsupported patterns fail at startup, never silently.
 - **OpenTelemetry** — one `CONSUMER` span per message continuing the producer's trace, child spans
-  for decode and handler, and seven metrics including event lateness. Optional peer dependency;
+  for decode and handler, and eight metrics including event lateness. Optional peer dependency;
   degrades to a no-op when absent.
 - **Graceful drain** — on `SIGTERM`, stops taking work, waits out in-flight handlers, then nacks the
   remainder so they are redelivered promptly rather than waiting for the ack deadline to lapse.
@@ -100,6 +100,11 @@ Everything else is optional and degrades sensibly: `ce-datacontenttype` falls ba
 `content-type` attribute, as the CloudEvents Go SDK writes it, and then to `application/json`.
 `ce-time` falls back to the Pub/Sub publish time, and any unrecognised `ce-*` attribute is
 preserved verbatim on `ctx.extensions` rather than dropped.
+
+`ctx.time` is therefore whatever the producer asserted, bounded only by RFC 3339 syntax — any instant
+from year 0000 to 9999 parses. Do not anchor ordering, conflict resolution or retention on it (an
+`updated_at <= ctx.time` guard lets one far-future `ce-time` freeze a row for good). `ctx.publishTime`
+is assigned by Pub/Sub and is the time to trust.
 
 `ctx.extensions` has no prototype. The names come from the producer, so an extension called
 `hasOwnProperty` or `toString` would otherwise shadow the method and throw when your code called it.
@@ -1063,15 +1068,16 @@ message.**
 - **An invalid envelope** gets metrics but no span: there is no envelope to trust, so nothing to
   parent a span on. It also shows up in the logs and, by default, in the dead-letter topic.
 
-| Metric                     | Type            | Labels                  |
-| -------------------------- | --------------- | ----------------------- |
-| `werken.messages.received` | counter         | `route`, `subscription` |
-| `werken.messages.outcome`  | counter         | `route`, `outcome`      |
-| `werken.handler.duration`  | histogram       | `route`                 |
-| `werken.decode.failures`   | counter         | `route`, `reason`       |
-| `werken.schema.cache`      | counter         | `result`                |
-| `werken.messages.inflight` | up-down counter | `subscription`          |
-| `werken.event.lateness`    | histogram       | `route`                 |
+| Metric                          | Type            | Labels                  |
+| ------------------------------- | --------------- | ----------------------- |
+| `werken.messages.received`      | counter         | `route`, `subscription` |
+| `werken.messages.outcome`       | counter         | `route`, `outcome`      |
+| `werken.handler.duration`       | histogram       | `route`                 |
+| `werken.decode.failures`        | counter         | `route`, `reason`       |
+| `werken.schema.cache`           | counter         | `result`                |
+| `werken.messages.inflight`      | up-down counter | `subscription`          |
+| `werken.event.lateness`         | histogram       | `route`                 |
+| `werken.event.lateness.skipped` | counter         | `route`, `reason`       |
 
 ### Why `route` and not `ce-type`
 
@@ -1090,7 +1096,10 @@ and priced accordingly.
 
 `werken.event.lateness` (`now - ce-time`, in seconds) is deliberately included: for events that
 routinely arrive long after they happened, the distribution of lateness is an operational signal in
-its own right, not just a debugging aid.
+its own right, not just a debugging aid. `ce-time` is the producer's claim, though, and only its
+format is checked, so a lateness below zero or above 31 days (Pub/Sub's maximum retention) is left
+out of the histogram — one wrong clock would otherwise skew it for good — and counted on
+`werken.event.lateness.skipped` instead, with `reason` `future` or `too_old`.
 
 Every pipeline log line carries `ce-id`, `ce-type`, `ce-source`, `ce-subject`, `deliveryAttempt` and
 `messageId` as embedded JSON, which Cloud Logging parses into queryable fields.
