@@ -1,0 +1,27 @@
+README.md
+  s_cb0c73d95ce929::t_ebf9cdfb0f9a21 71,104-108,1071-1080,1099-1102
+packages/cloudevents/src/types.ts
+  s_cb0c73d95ce929::t_852415adb406c1 18-22
+packages/nestjs-google-pubsub/src/telemetry.ts
+  s_cb0c73d95ce929::t_2a8d68365962d1 48-51,91,158-169,173-182
+packages/nestjs-google-pubsub/src/types.ts
+  s_cb0c73d95ce929::t_262d8ea329cbbc 30-38,54
+packages/nestjs-google-pubsub/tests/telemetry.test.ts
+  s_cb0c73d95ce929::t_7d26cc4ab7ac53 223-253
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8c24ae798e09a66a7933d51db73c5777087e31a4",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
