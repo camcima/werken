@@ -60,6 +60,30 @@ describe("BINARY encoding", () => {
   });
 });
 
+describe("trailing bytes", () => {
+  // A valid record followed by anything else is a body this consumer only partly understands.
+  // Reading the record and discarding the rest would ack a corrupted or tampered message as a
+  // normal success instead of handing it to onDecodeFailure.
+  test("rejects a binary body with bytes after the record", async () => {
+    const writer = avro.Type.forSchema(WRITER_V1 as avro.Schema);
+    const body = Buffer.concat([writer.toBuffer({ id: "e1", station: "SCL" }), Buffer.from([0x02, 0x41, 0x42])]);
+
+    const decoding = codecWith().decode(body, meta("BINARY"));
+
+    await expect(decoding).rejects.toThrow(SchemaDecodeError);
+    await expect(decoding).rejects.not.toThrow(WriterSchemaUnavailableError);
+  });
+
+  // The check costs the lazy read: a writer-only trailing field is now read and skipped rather
+  // than ignored, and resolution must still succeed.
+  test("still resolves a newer writer whose extra field is the last one", async () => {
+    const writer = avro.Type.forSchema(WRITER_V2 as avro.Schema);
+    const body = writer.toBuffer({ id: "e1", station: null, addedByProducer: "x".repeat(64) });
+
+    expect(await codecWith().decode(body, meta("BINARY", REV2))).toEqual({ id: "e1", station: null });
+  });
+});
+
 describe("JSON encoding", () => {
   // SPIKE-1: Pub/Sub's JSON encoding is standard Avro JSON, where a nullable union is
   // {"string":"SCL"} and NOT "SCL". Parsing it as plain JSON silently mangles every union field.

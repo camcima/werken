@@ -195,7 +195,12 @@ function isBlank(value: string | undefined): value is undefined {
 function readThroughResolver(resolved: ResolvedSchema, buffer: Buffer): unknown {
   // Decoding goes through the READER type with the resolver — calling this on the writer type
   // throws "invalid resolver", because the resolver belongs to the reader.
-  return resolved.readerType.fromBuffer(buffer, resolved.resolver, true);
+  //
+  // `noCheck` stays false. Setting it skips avsc's trailing-data check, so a valid record followed
+  // by garbage would decode as a success and be acked with the rest of the body silently dropped.
+  // The price is that writer-only trailing fields are read and skipped rather than left unread,
+  // which only costs time on the forward-compatibility path.
+  return resolved.readerType.fromBuffer(buffer, resolved.resolver, false);
 }
 
 function parsePlainJson(body: Buffer): unknown {
