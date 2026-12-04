@@ -143,11 +143,13 @@ describe("strict mode", () => {
 });
 
 /**
- * Verified against the emulator: Pub/Sub sets googclient_schemaname, googclient_schemarevisionid
- * and googclient_schemaencoding together, for both JSON and BINARY topics, or sets none of them.
- * A partial set therefore did not come from Pub/Sub — and since a publisher cannot forge attributes
- * beginning with "goog", it means something is wrong rather than that the topic is unschematised.
- * Guessing which half to trust is how a message gets read against the wrong shape.
+ * Verified against the emulator: on a schema-attached topic Pub/Sub sets googclient_schemaname,
+ * googclient_schemarevisionid and googclient_schemaencoding together, for both JSON and BINARY
+ * topics, overwriting anything the publisher sent. On a topic with no schema it delivers whatever
+ * the publisher set, verbatim (see schema-forged-attributes.integration.test.ts). A partial set
+ * therefore did not come from Pub/Sub's schema support: it means something is wrong rather than
+ * that the topic is unschematised, and guessing which half to trust is how a message gets read
+ * against the wrong shape.
  */
 describe("incoherent schema metadata", () => {
   const body = () => Buffer.from(JSON.stringify({ id: "e1" }));
@@ -180,6 +182,85 @@ describe("incoherent schema metadata", () => {
     const codec = codecWith({ strict: false, logger: { debug: vi.fn(), warn: vi.fn() } });
 
     await expect(codec.decode(body(), { name: NAME, encoding: "JSON" })).rejects.toThrow(SchemaDecodeError);
+  });
+});
+
+/**
+ * On a topic with no schema attached, the googclient_* attributes are whatever the publisher set
+ * (see schema-forged-attributes.integration.test.ts), so they are checked for the shape Pub/Sub
+ * gives them before anything is built from them.
+ *
+ * A value of the wrong shape is a malformed message, not a schema that is temporarily out of reach:
+ * it must fail as a plain SchemaDecodeError (onDecodeFailure, dead-letter by default) and never as
+ * WriterSchemaUnavailableError, whose default is to nack — redelivering a message that can never
+ * succeed, forever.
+ */
+describe("malformed schema metadata", () => {
+  const body = () => Buffer.from(JSON.stringify({ id: "e1" }));
+
+  async function expectMalformed(metadata: { name?: string; revision?: string; encoding?: string }) {
+    const fetchWriterSchema = vi.fn(async () => JSON.stringify(WRITER_V1));
+    const readerTypeFor = vi.fn(() => READER);
+    const codec = codecWith({ fetchWriterSchema, readerTypeFor });
+
+    const decoding = codec.decode(body(), metadata);
+
+    await expect(decoding).rejects.toThrow(SchemaDecodeError);
+    await expect(decoding).rejects.not.toThrow(WriterSchemaUnavailableError);
+    // Rejected on sight: nothing derived from a malformed value reaches the consumer's reader
+    // lookup or the Schema Service.
+    expect(readerTypeFor).not.toHaveBeenCalled();
+    expect(fetchWriterSchema).not.toHaveBeenCalled();
+  }
+
+  test.each([
+    ["a bare schema id", "thing"],
+    ["a topic rather than a schema", "projects/p/topics/thing"],
+    ["an embedded revision", "projects/p/schemas/thing@aaaa1111"],
+    ["an extra path segment", "projects/p/schemas/thing/extra"],
+    ["a schema id Pub/Sub would refuse", "projects/p/schemas/9thing"],
+    ["an empty project", "projects//schemas/thing"],
+    ["a newline", "projects/p/schemas/thing\nforged"],
+    ["surrounding whitespace", " projects/p/schemas/thing"],
+  ])("refuses a schema name with %s", async (_, name) => {
+    await expectMalformed({ name, revision: REV1, encoding: "JSON" });
+  });
+
+  test.each([
+    ["an @", "aaaa@1111"],
+    ["a slash", "aaaa/1111"],
+    ["a newline", "aaaa\n1111"],
+    ["whitespace", "aaaa 1111"],
+    ["an implausible length", "a".repeat(65)],
+  ])("refuses a schema revision with %s", async (_, revision) => {
+    await expectMalformed({ name: NAME, revision, encoding: "JSON" });
+  });
+
+  // Pub/Sub sends the encoding upper-case. Anything else did not come from Pub/Sub.
+  test.each(["json", "Binary", " JSON"])("refuses the encoding %j", async (encoding) => {
+    await expectMalformed({ name: NAME, revision: REV1, encoding });
+  });
+
+  test("still refuses malformed metadata when strict is off", async () => {
+    const codec = codecWith({ strict: false, logger: { debug: vi.fn(), warn: vi.fn() } });
+
+    await expect(codec.decode(body(), { name: NAME, revision: "x@y", encoding: "JSON" })).rejects.toThrow(
+      SchemaDecodeError,
+    );
+  });
+
+  // The positive side of the rules: what Pub/Sub really sends must keep decoding.
+  test.each([
+    ["an emulator schema", "projects/werken-dev/schemas/werken-it-schema", "ecd96f6b"],
+    ["a domain-scoped project", "projects/example.com:shipping/schemas/shipment-events", "60c0a079"],
+    ["every character a schema id allows", "projects/p/schemas/T.h_i~n+g%2-s", "0123abcd"],
+  ])("accepts %s", async (_, name, revision) => {
+    const fetchWriterSchema = vi.fn(async () => JSON.stringify(WRITER_V1));
+    const codec = codecWith({ fetchWriterSchema });
+    const encoded = avro.Type.forSchema(WRITER_V1 as avro.Schema).toBuffer({ id: "e1", station: null });
+
+    expect(await codec.decode(encoded, { name, revision, encoding: "BINARY" })).toEqual({ id: "e1", station: null });
+    expect(fetchWriterSchema).toHaveBeenCalledWith(`${name}@${revision}`);
   });
 });
 

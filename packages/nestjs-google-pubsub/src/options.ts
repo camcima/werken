@@ -35,8 +35,9 @@ export interface SchemaRegistryOptions {
    *
    * `false` trades correctness for availability on that one failure only, decoding the body as
    * plain JSON instead. It does not loosen anything else: a missing reader type, a definition that
-   * is not valid Avro, a writer the reader cannot resolve, and incoherent schema metadata all stay
-   * fatal, because there the schema is known and the message still cannot be read correctly.
+   * is not valid Avro, a writer the reader cannot resolve, and incoherent or malformed schema
+   * metadata all stay fatal, because there the schema is known, or the message is malformed, and it
+   * still cannot be read correctly.
    *
    * The fallback applies to JSON-encoded topics only. A BINARY body is Avro binary, which plain
    * JSON cannot read, so there the failure still takes `validation.onSchemaUnavailable`.

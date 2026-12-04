@@ -13,11 +13,15 @@ const SHIPMENT_EVENT = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema
 
 /**
  * Pub/Sub passes the fully-qualified schema name (`projects/p/schemas/name`). This service reads one
- * stream, so any schema on its topic resolves to the one reader type; returning undefined would
- * make the codec fail closed, which is what we want for anything unexpected.
+ * stream, so the one schema on its topic resolves to the one reader type; returning undefined makes
+ * the codec fail closed, which is what we want for anything unexpected.
+ *
+ * The match is on the whole name, project included, not a suffix. On a topic with no schema the
+ * schema attributes are whatever the publisher set, so a suffix match would let a message point the
+ * codec at a `shipment-events` schema in some other project and have its body read against a writer
+ * schema this stream never used.
  */
-export function readerTypeFor(schemaName: string): avro.Type | undefined {
-  // The leading slash matters: a bare "shipment-events" suffix would also claim an unrelated
-  // `legacy-shipment-events` schema and decode it with the wrong reader type.
-  return schemaName.endsWith("/shipment-events") ? SHIPMENT_EVENT : undefined;
+export function readerTypesFor(projectId: string): (schemaName: string) => avro.Type | undefined {
+  const expected = `projects/${projectId}/schemas/shipment-events`;
+  return (schemaName) => (schemaName === expected ? SHIPMENT_EVENT : undefined);
 }

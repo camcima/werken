@@ -190,13 +190,28 @@ export class WriterSchemaUnavailableError extends SchemaDecodeError {
 }
 
 /**
- * Sorts the `googclient_*` attributes into "no schema attached" or a complete, usable set.
+ * Sorts the `googclient_*` attributes into "no schema attached" or a complete, well-formed set.
  *
- * Verified against the emulator: Pub/Sub sets the schema name, revision and encoding together for
- * both JSON and BINARY topics, or sets none of them. A publisher cannot forge them either, since
- * Pub/Sub reserves attribute keys beginning with `goog`. So a partial set does not mean an
- * unschematised topic — it means metadata that cannot be trusted, and picking a decoder on a guess
- * is how a message gets read against the wrong shape.
+ * These attributes are not trustworthy on their own. Pub/Sub reserves the `goog` prefix for topic
+ * and subscription names, not for attribute keys, and the emulator confirms a publisher can set
+ * them: on a topic with no schema they arrive exactly as sent, `@`, newlines and all (see
+ * schema-forged-attributes.integration.test.ts). Only on a schema-attached topic does Pub/Sub
+ * overwrite them with the real metadata, setting all three together.
+ *
+ * So two checks run before anything is built from them. A partial set does not mean an
+ * unschematised topic — it means metadata that did not come from Pub/Sub's schema support, and
+ * picking a decoder on a guess is how a message gets read against the wrong shape. And each value
+ * must have the shape Pub/Sub gives it, so a forged value cannot smuggle a delimiter into the
+ * revision-qualified name sent to the Schema Service or a control character into a log line.
+ *
+ * Both failures are a plain SchemaDecodeError, deliberately not WriterSchemaUnavailableError. The
+ * message itself is malformed and will be malformed on every redelivery, so it belongs with
+ * onDecodeFailure (dead-letter by default); onSchemaUnavailable defaults to nack, which would
+ * redeliver it forever.
+ *
+ * What a shape check cannot do is tell a forged but well-formed reference from a real one. That
+ * still resolves against the Schema Service and fails or succeeds there, which is why a
+ * `readerTypeFor` should match the full schema name it expects rather than a suffix.
  */
 function classifySchemaMeta(
   meta: SchemaMessageMeta,
@@ -207,19 +222,48 @@ function classifySchemaMeta(
 
   if (isBlank(name) || isBlank(revision) || isBlank(encoding)) {
     throw new SchemaDecodeError(
-      `incomplete schema metadata (name=${JSON.stringify(name)}, revision=${JSON.stringify(revision)}, ` +
-        `encoding=${JSON.stringify(encoding)}): Pub/Sub sets all three together, so a partial set ` +
+      `incomplete schema metadata (name=${quote(name)}, revision=${quote(revision)}, ` +
+        `encoding=${quote(encoding)}): Pub/Sub sets all three together, so a partial set ` +
         "cannot be decoded safely",
     );
   }
 
-  const normalised = encoding.toUpperCase();
-  if (normalised !== "JSON" && normalised !== "BINARY") {
-    // Previously anything that was not JSON took the binary branch, so a typo or a future encoding
-    // would be decoded as Avro binary rather than reported.
-    throw new SchemaDecodeError(`unsupported schema encoding ${JSON.stringify(encoding)}: expected JSON or BINARY`);
+  // Exact, not case-folded: Pub/Sub sends these upper-case, so any other spelling did not come from
+  // it. Previously anything that was not JSON took the binary branch, so a typo or a future encoding
+  // would be decoded as Avro binary rather than reported.
+  if (encoding !== "JSON" && encoding !== "BINARY") {
+    throw new SchemaDecodeError(`unsupported schema encoding ${quote(encoding)}: expected JSON or BINARY`);
   }
-  return { name, revision, encoding: normalised };
+  if (!SCHEMA_NAME.test(name)) {
+    throw new SchemaDecodeError(`malformed schema name ${quote(name)}: expected projects/<project>/schemas/<schema>`);
+  }
+  if (!SCHEMA_REVISION.test(revision)) {
+    throw new SchemaDecodeError(
+      `malformed schema revision ${quote(revision)}: expected letters, digits, "-" or "_" (at most 64)`,
+    );
+  }
+  return { name, revision, encoding };
+}
+
+/**
+ * A schema resource name. The schema id follows Pub/Sub's own rule for one — a letter, then 2 to
+ * 254 letters, digits or `-._~+%` — so every schema Pub/Sub would create passes. The project is
+ * looser than GCP's rule, which also admits domain-scoped projects (`example.com:project`) and the
+ * names emulator users pick; what matters is that it cannot contain a `/` or an `@`.
+ */
+const SCHEMA_NAME = /^projects\/[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\/schemas\/[A-Za-z][A-Za-z0-9._~+%-]{2,254}$/;
+
+/**
+ * A schema revision id. Pub/Sub's are eight lower-case hex digits, on the emulator and in
+ * production alike, but nothing documents that as a contract; holding them to it would dead-letter
+ * every message the day the format changed. This is only as strict as safety needs: no `@` or `/`
+ * to change the meaning of `name@revision`, no whitespace or control characters, and a sane length.
+ */
+const SCHEMA_REVISION = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A message-derived value quoted for an error message, which can end up in a log line. */
+function quote(value: string | undefined): string {
+  return escapeControlCharacters(JSON.stringify(value) ?? "undefined");
 }
 
 type Encoding = "JSON" | "BINARY";

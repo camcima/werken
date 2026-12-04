@@ -681,10 +681,19 @@ Behaviour that matters:
   `validation.onSchemaUnavailable` (default `nack`) rather than `onDecodeFailure`. Nothing is known
   to be wrong with the message, so redelivering costs a retry while dead-lettering costs a manual
   redrive of everything in flight during the outage.
-- **Schema metadata is all-or-nothing.** Pub/Sub sets the schema name, revision and encoding
-  together or sets none of them, so a partial set is rejected rather than treated as an
+- **Schema metadata is all-or-nothing.** On a schema-attached topic Pub/Sub sets the schema name,
+  revision and encoding together, so a partial set is rejected rather than treated as an
   unschematised topic, and an encoding that is neither `JSON` nor `BINARY` is rejected rather than
   guessed at.
+- **Schema metadata is checked, not trusted.** The `googclient_schema*` attributes are ordinary
+  attributes: on a topic with **no** schema attached, a publisher can set them to anything and
+  Pub/Sub delivers them as sent. So each one must have the shape Pub/Sub gives it — a name of the
+  form `projects/<project>/schemas/<schema>`, a plain revision id, and exactly `JSON` or `BINARY` —
+  and a message that fails is malformed: it takes `validation.onDecodeFailure` (default
+  `dead-letter`), not `onSchemaUnavailable`, since redelivering it can never help.
+- **Match the full schema name in `readerTypeFor`.** A shape check cannot tell a forged but
+  well-formed schema reference from a real one, and the name is what picks the writer schema a body
+  is read against. Look the name up exactly, as above, rather than matching a suffix.
 
 > ⚠️ **Pub/Sub's `JSON` encoding is Avro JSON, not plain JSON.** A nullable union is
 > `{"string":"SCL"}`, not `"SCL"`, and plain JSON is _rejected_ outright by a schema-attached topic.

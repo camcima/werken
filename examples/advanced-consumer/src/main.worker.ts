@@ -4,7 +4,7 @@ import { Pool } from "pg";
 import { WerkenPubSubTransport } from "@werken/nestjs-google-pubsub";
 import { WorkerModule, requireDatabaseUrl, requireEnv } from "./worker.module.js";
 import { createPgExecutor } from "./adapters/outbound/pg-executor.js";
-import { readerTypeFor } from "./schema/reader-types.js";
+import { readerTypesFor } from "./schema/reader-types.js";
 
 /**
  * Cloud Run worker pools have no HTTP endpoint and no port to bind, so this is a microservice with
@@ -19,8 +19,10 @@ async function bootstrap() {
   // to share a URL.
   const pool = new Pool({ connectionString: requireDatabaseUrl() });
 
+  const projectId = requireEnv("GCP_PROJECT_ID", "The GCP project holding the subscription.");
+
   const transport = new WerkenPubSubTransport({
-    projectId: requireEnv("GCP_PROJECT_ID", "The GCP project holding the subscription."),
+    projectId,
     subscription: requireEnv(
       "PUBSUB_SUBSCRIPTION",
       "Run `pnpm --filter @werken/example-advanced-consumer provision` first.",
@@ -34,7 +36,7 @@ async function bootstrap() {
 
     // Resolves the writer schema by revision and decodes into the reader type above. Strict by
     // default: a schema that cannot be read fails the message rather than guessing.
-    schemaRegistry: { readerTypeFor },
+    schemaRegistry: { readerTypeFor: readerTypesFor(projectId) },
 
     // The projection and the dedup marker share one pool, so both are Mode A against one database.
     idempotency: {
