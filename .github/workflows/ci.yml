@@ -67,7 +67,7 @@ jobs:
     name: integration (node ${{ matrix.node-version }})
     services:
       postgres:
-        image: postgres:16
+        image: postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: werken_test
@@ -89,8 +89,9 @@ jobs:
           cache: "pnpm"
       - name: Start Pub/Sub emulator
         run: |
+          # google-cloud-cli:emulators, pinned by digest like the actions (a comment cannot follow the \).
           docker run -d --name pubsub-emu -p 8085:8085 \
-            gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators \
+            gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:17b4e7f940db19984c051a321c32f57bf679cb7148835fd16ddc7ce2908a70d8 \
             gcloud beta emulators pubsub start --project=werken-ci --host-port=0.0.0.0:8085
           timeout 120 bash -c 'until curl -s -o /dev/null http://localhost:8085/v1/projects/werken-ci/topics; do sleep 2; done'
       - run: pnpm install --frozen-lockfile
