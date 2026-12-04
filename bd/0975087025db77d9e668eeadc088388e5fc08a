@@ -1,0 +1,29 @@
+packages/nestjs-google-pubsub/src/idempotency.ts
+  s_cb0c73d95ce929::t_eba34403da4257 170-178,181-182,186-189,194,198-202,209-213,241-244
+packages/nestjs-google-pubsub/src/testing/harness.ts
+  s_cb0c73d95ce929::t_34ec3cc0cd9af5 173-202,204-216,303
+packages/nestjs-google-pubsub/src/transport.ts
+  s_cb0c73d95ce929::t_2ff08f5b2b3bfe 48-54,350,469-474,476-479,484,516-518,533-540,543-551
+packages/nestjs-google-pubsub/tests/harness.test.ts
+  s_cb0c73d95ce929::t_ff08b0eadd81d2 297-370
+packages/nestjs-google-pubsub/tests/idempotency.test.ts
+  s_cb0c73d95ce929::t_02514da86ee186 87-120
+packages/nestjs-google-pubsub/tests/lifecycle.test.ts
+  s_cb0c73d95ce929::t_57c6ecb9142024 537,603-681
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd0975087025db77d9e668eeadc088388e5fc08a",
+  "prompts": {},
+  "sessions": {
+    "s_cb0c73d95ce929": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "66159285-75de-4ac1-acb6-1cf41007eb70",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
