@@ -167,24 +167,50 @@ function assertIdentifier(name: string): string {
 
 export interface InMemoryIdempotencyStoreOptions {
   now?: () => number;
+  /**
+   * LRU bound on the number of markers held. Default 100,000.
+   *
+   * Evicting a marker that is still live means a later duplicate of that event is processed again,
+   * so size it above the number of distinct events this consumer sees within one TTL. The bound
+   * exists because expiry alone cannot keep memory in check: it is lazy, and with the default
+   * seven-day TTL nothing expires at all for the first week.
+   */
+  maxEntries?: number;
 }
+
+const DEFAULT_IN_MEMORY_MAX_ENTRIES = 100_000;
 
 /**
  * Process-local store. Useful for tests and single-instance consumers; it cannot de-duplicate
  * across replicas, so it is not a production answer for a scaled-out worker pool.
+ *
+ * Bounded by construction, like the router's and the schema cache's LRUs: the keys are chosen by
+ * producers, so an unbounded map lets one producer emitting unique ids at volume grow the heap
+ * until the worker crashes — and a crash redelivers every in-flight message, which only feeds it.
  */
 export class InMemoryIdempotencyStore implements IdempotencyStore {
   private readonly seen = new Map<string, number>();
   private readonly now: () => number;
+  private readonly maxEntries: number;
 
   constructor(options: InMemoryIdempotencyStoreOptions = {}) {
     this.now = options.now ?? Date.now;
+    const maxEntries = options.maxEntries ?? DEFAULT_IN_MEMORY_MAX_ENTRIES;
+    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) {
+      throw new Error(`werken: maxEntries must be a positive integer, got ${JSON.stringify(options.maxEntries)}`);
+    }
+    this.maxEntries = maxEntries;
   }
 
   async tryRecord(key: IdempotencyKey, ttlMs: number): Promise<boolean> {
     const id = idempotencyKeyToString(key);
     if (this.isLive(id)) return false;
     this.seen.set(id, this.now() + ttlMs);
+    while (this.seen.size > this.maxEntries) {
+      const oldest = this.seen.keys().next();
+      if (oldest.done === true) break;
+      this.seen.delete(oldest.value);
+    }
     return true;
   }
 
@@ -212,6 +238,10 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
       this.seen.delete(id);
       return false;
     }
+    // Re-inserted to mark it most recently used; Map preserves insertion order, so eviction takes
+    // the key that has gone longest without being seen.
+    this.seen.delete(id);
+    this.seen.set(id, expiresAt);
     return true;
   }
 }

@@ -45,6 +45,13 @@ export class WerkenPubSubTransport
   private subscription?: SubscriptionLike;
   /** In-flight handlers, so shutdown can wait for them rather than cutting them off. */
   private readonly inFlight = new Map<IncomingMessage, Promise<void>>();
+  /**
+   * Messages this transport has already acked or nacked. Membership of `inFlight` cannot answer
+   * that: a message stays in it until handleMessage's finally, so anything that throws between the
+   * settle and that point would otherwise be "recovered" by nacking work that already succeeded.
+   * Weak, so a settled message is not kept alive by having been recorded here.
+   */
+  private readonly settled = new WeakSet<IncomingMessage>();
   private draining = false;
   /** The in-progress drain, so every later close() awaits it rather than reporting a false finish. */
   private closing?: Promise<void>;
@@ -340,6 +347,7 @@ export class WerkenPubSubTransport
     //    lapse silently, and nacking is the only outcome that cannot ack unprocessed work.
     let nacked = 0;
     for (const message of this.inFlight.keys()) {
+      this.settled.add(message);
       try {
         message.nack();
         nacked++;
@@ -458,15 +466,22 @@ export class WerkenPubSubTransport
    * a second throw here would put us back where we started — with the message abandoned.
    */
   private abandonMessage(message: IncomingMessage, error: unknown): void {
+    // The drain nacks what is still running when it times out and then forgets it. Settling again
+    // would race the redelivery that is already under way. A message processTraced already settled
+    // is finished too: what failed came after the ack, and nacking it now would redeliver work that
+    // succeeded wherever the message type does not itself ignore a second settle.
+    const unsettled = this.inFlight.has(message) && !this.settled.has(message);
+
     try {
-      this.logger.error(`werken: pipeline failed for ${message.id}: ${asMessage(error)} — nacking`);
+      this.logger.error(
+        `werken: pipeline failed for ${message.id}: ${asMessage(error)}` +
+          (unsettled ? " — nacking" : " — already settled, leaving it"),
+      );
     } catch {
       /* the logger is a candidate for having thrown above; there is nowhere left to report this */
     }
 
-    // The drain nacks what is still running when it times out and then forgets it. Settling again
-    // would race the redelivery that is already under way.
-    if (!this.inFlight.has(message)) return;
+    if (!unsettled) return;
     try {
       message.nack();
     } catch {
@@ -498,6 +513,9 @@ export class WerkenPubSubTransport
     // 'dead-letter' means the copy is already safely on the dead-letter topic, so the original can
     // be acked. A failed dead-letter publish comes back as 'nack' instead.
     const acking = outcome === "ack" || outcome === "dead-letter";
+    // Marked before the attempt: a settle that throws has still been tried, and the subscriber that
+    // refused it is gone, so a second attempt from abandonMessage could only throw again.
+    this.settled.add(message);
     try {
       if (acking) {
         message.ack();
@@ -512,9 +530,25 @@ export class WerkenPubSubTransport
     }
   }
 
+  /**
+   * Invokes the consumer's listeners, each guarded on its own.
+   *
+   * They are caller code, and the call sites cannot absorb a throw: 'error' is emitted from inside
+   * the SDK's own event listener, where an exception becomes uncaught and takes the worker down,
+   * and 'close' from the end of drain(), where it would reject the memoised close() for every later
+   * caller. One bad listener also must not stop the others from hearing the event.
+   */
   private emit<K extends keyof WerkenTransportEvents>(event: K, ...args: unknown[]): void {
     for (const listener of this.listeners.get(event) ?? []) {
-      listener(...args);
+      try {
+        listener(...args);
+      } catch (error) {
+        try {
+          this.logger.error(`werken: a '${event}' listener threw: ${asMessage(error)}`);
+        } catch {
+          /* the logger is caller-supplied too; there is nowhere left to report this */
+        }
+      }
     }
   }
 }

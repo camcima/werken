@@ -84,6 +84,40 @@ describe("NoopIdempotencyStore", () => {
   });
 });
 
+/**
+ * Expiry is lazy, so a key that is never redelivered is never reclaimed by itself, and prune() can
+ * reclaim nothing until the first TTL — seven days by default — has passed. A long-lived consumer
+ * on this store grew without limit until it ran out of heap. It is now bounded like the router's
+ * and the schema cache's LRUs.
+ */
+describe("InMemoryIdempotencyStore size bound", () => {
+  test("evicts the least recently used key once maxEntries is exceeded", async () => {
+    const store = new InMemoryIdempotencyStore({ maxEntries: 2 });
+    await store.tryRecord(key({ id: "a" }), 60_000);
+    await store.tryRecord(key({ id: "b" }), 60_000);
+    // A hit refreshes the key, so "b" is now the least recently used.
+    expect(await store.has(key({ id: "a" }))).toBe(true);
+
+    await store.tryRecord(key({ id: "c" }), 60_000);
+
+    expect(await store.has(key({ id: "a" }))).toBe(true);
+    expect(await store.has(key({ id: "b" }))).toBe(false);
+    expect(await store.has(key({ id: "c" }))).toBe(true);
+  });
+
+  test("is bounded by default", async () => {
+    const store = new InMemoryIdempotencyStore();
+    for (let i = 0; i <= 100_000; i++) await store.tryRecord(key({ id: String(i) }), 60_000);
+
+    expect(await store.has(key({ id: "0" }))).toBe(false);
+    expect(await store.has(key({ id: "100000" }))).toBe(true);
+  });
+
+  test.each([[0], [-1], [1.5], [Number.NaN]])("refuses a maxEntries of %s", (maxEntries) => {
+    expect(() => new InMemoryIdempotencyStore({ maxEntries })).toThrow(/maxEntries/);
+  });
+});
+
 describe("prune", () => {
   test("drops only expired entries and reports the count", async () => {
     let clock = 1000;

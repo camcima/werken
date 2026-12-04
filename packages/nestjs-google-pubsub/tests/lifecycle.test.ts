@@ -534,7 +534,7 @@ describe("a pipeline that throws outside its own guards", () => {
     const transport = new WerkenPubSubTransport({
       projectId: "p",
       subscription: "s",
-      // Reaches the pipeline's own logging path: no handler is registered, so this message is
+      // Reaches the pipeline's own logging path: no handler matches this message's type, so it is
       // unhandled, and 'nack' is the policy that logs on the way out.
       onUnhandledPattern: "nack",
       createClient: () => client as never,
@@ -597,6 +597,85 @@ describe("a pipeline that throws outside its own guards", () => {
     await settle();
 
     expect(message.nack).toHaveBeenCalled();
+  });
+});
+
+/**
+ * A message is settled once. If something throws after processTraced has acked it — the in-flight
+ * gauge's decrement is caller-supplied telemetry — the recovery path used to nack it as well. The
+ * real SDK ignores a second settle, but IncomingMessage is structural and promises nothing of the
+ * kind: a consumer's own message type, or the harness's, would redeliver work that succeeded.
+ */
+describe("a failure after the message was settled", () => {
+  test("does not nack a message it already acked", async () => {
+    const { client, subscription } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+    });
+    transport.addHandler(TYPE, (() => {}) as never, true);
+    await listenReady(transport);
+    vi.spyOn(transport["telemetry"], "addInFlight").mockImplementation((_s: string, delta: number) => {
+      if (delta < 0) throw new Error("exporter exploded");
+    });
+    const errors: string[] = [];
+    vi.spyOn(transport["logger"], "error").mockImplementation((m: unknown) => void errors.push(String(m)));
+
+    const message = incoming();
+    subscription.emit("message", message);
+    await settle();
+
+    expect(message.ack).toHaveBeenCalledTimes(1);
+    expect(message.nack).not.toHaveBeenCalled();
+    expect(errors.join("\n")).toMatch(/exporter exploded/);
+  });
+});
+
+/**
+ * Listeners registered through on() are the consumer's code. One that throws used to escape emit():
+ * from the subscription's 'error' event that is an uncaught exception that kills the worker, and
+ * from the end of the drain it rejected close() — which is memoised, so every later close() failed
+ * too.
+ */
+describe("a listener that throws", () => {
+  test("does not fail close(), now or on a later call, and the other listeners still run", async () => {
+    const { client } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+    });
+    vi.spyOn(transport["logger"], "log").mockImplementation(() => {});
+    const errors: string[] = [];
+    vi.spyOn(transport["logger"], "error").mockImplementation((m: unknown) => void errors.push(String(m)));
+    const after = vi.fn();
+    transport.on("close", () => {
+      throw new Error("listener exploded");
+    });
+    transport.on("close", after);
+    await listenReady(transport);
+
+    await expect(transport.close()).resolves.toBeUndefined();
+    await expect(transport.close()).resolves.toBeUndefined();
+    expect(after).toHaveBeenCalledTimes(1);
+    expect(errors.join("\n")).toMatch(/listener exploded/);
+  });
+
+  test("does not escape the subscription's error event", async () => {
+    const { client, subscription } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: "p",
+      subscription: "s",
+      createClient: () => client as never,
+    });
+    vi.spyOn(transport["logger"], "error").mockImplementation(() => {});
+    transport.on("error", () => {
+      throw new Error("listener exploded");
+    });
+    await listenReady(transport);
+
+    expect(() => subscription.emit("error", new Error("stream broke"))).not.toThrow();
   });
 });
 

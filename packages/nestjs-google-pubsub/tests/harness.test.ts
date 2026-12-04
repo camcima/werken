@@ -294,6 +294,80 @@ describe("idempotency options", () => {
   });
 });
 
+/**
+ * `store: undefined` is what `{ store: useReal ? real : undefined }` produces. The spread used to
+ * copy that undefined over the default in-memory store, dropping the harness to the no-op one and
+ * silently turning de-duplication off; `consumer: undefined` likewise erased the harness's own.
+ */
+describe("explicitly undefined idempotency options", () => {
+  test("keeps the default store when store is passed as undefined", async () => {
+    harness = await createWerkenTestHarness({
+      module: WorkerModule,
+      idempotency: { consumer: "orders", store: undefined, ttlMs: 60_000 },
+    });
+
+    await harness.emit(TYPE, { hello: "world" }, { id: "same-event" });
+    await harness.emit(TYPE, { hello: "world" }, { id: "same-event" });
+
+    expect(harness.get<ThingStore>(ThingStore).saved).toHaveLength(1);
+  });
+
+  test("keeps the default consumer when consumer is passed as undefined", async () => {
+    harness = await createWerkenTestHarness({
+      module: WorkerModule,
+      idempotency: { consumer: undefined as unknown as string, ttlMs: 60_000 },
+    });
+
+    await harness.emit(TYPE, { hello: "world" }, { id: "same-event" });
+    await harness.emit(TYPE, { hello: "world" }, { id: "same-event" });
+
+    expect(harness.get<ThingStore>(ThingStore).saved).toHaveLength(1);
+  });
+});
+
+/**
+ * A harness that fails to start never reaches the caller, so nothing else can close what it had
+ * already initialised. Each such failure used to leak a live module — its onModuleDestroy never ran,
+ * and whatever pools or timers its providers held stayed open for the rest of the test run.
+ */
+describe("a harness that fails to start", () => {
+  @Injectable()
+  class Resource {
+    static destroyed = 0;
+    onModuleDestroy() {
+      Resource.destroyed++;
+    }
+  }
+
+  @Module({ controllers: [ThingConsumer], providers: [ThingStore, Resource] })
+  class ResourceModule {}
+
+  test("closes the module when listen() fails, and reports the startup error", async () => {
+    Resource.destroyed = 0;
+
+    await expect(
+      createWerkenTestHarness({ module: ResourceModule, idempotency: { consumer: "orders", ttlMs: 0.5 } }),
+    ).rejects.toThrow(/idempotency.ttlMs/);
+    expect(Resource.destroyed).toBe(1);
+  });
+
+  test("closes the module when the transport cannot be built", async () => {
+    Resource.destroyed = 0;
+
+    await expect(
+      createWerkenTestHarness({
+        module: ResourceModule,
+        idempotency: {
+          consumer: "orders",
+          store: { has: async () => false, tryRecord: async () => true },
+          executor: () => ({ execute: async () => ({ rowCount: 0 }) }),
+        },
+      }),
+    ).rejects.toThrow(/mutually exclusive/);
+    expect(Resource.destroyed).toBe(1);
+  });
+});
+
 describe("after the harness stops", () => {
   // drain() already refused; close() left emit() hanging forever instead, which tells a reader
   // nothing about what they did wrong.
