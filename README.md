@@ -883,8 +883,8 @@ who never tried.
 
 Ordering is **off** unless you ask for it. With `ordering: true` the publisher derives each message's
 ordering key from `subject` (an explicit `orderingKey` on the request still wins), and builds its
-`Topic` with `messageOrdering` — which declares the intent, though the SDK has not enforced it since
-at least 5.3.1:
+`Topic` with `messageOrdering` — which declares the intent, though the SDK builds its ordered queue
+from each message's key regardless (in 6.x it reads the option only to refuse publish hedging):
 
 ```ts
 const publisher = createEventPublisher({
