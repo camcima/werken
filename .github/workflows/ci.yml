@@ -1,70 +1,247 @@
 name: CI
 
-# Least privilege by default. A job that needs more grants it explicitly, as osv-scanner does.
-permissions:
-  contents: read
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "0 6 * * 1" # Weekly, Monday 06:00 UTC
+  workflow_dispatch:
 
-env:
-  PNPM_VERSION: 11.18.0
-  # Version used by jobs that only need one. Must appear in the matrices below.
-  PRIMARY_NODE_VERSION: "22"
+# Cancel superseded runs on pull requests only; runs on main and scheduled
+# runs always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Read-only by default; jobs that need more ask for it explicitly.
+permissions:
+  contents: read
+
+# Third-party actions are pinned to full commit SHAs (the version is in the
+# comment); Dependabot updates both.
 jobs:
-  ci:
+  test:
+    name: Test (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # engines declares >=22; both supported majors are proven on every PR rather than assumed.
-        node-version: ["22", "24", "26"]
-    name: ci (node ${{ matrix.node-version }})
+        # engines declares >=22; every supported major is proven on every PR rather than assumed.
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          persist-credentials: false
+
+      # No `version:` input: the version comes from `packageManager`.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm run build
-      # Installs the packed tarballs into a scratch consumer. Tests alias @werken/* to source, so
-      # this is the only step that sees the package a user would install.
-      - run: pnpm run check:packed
-      - run: pnpm run lint
-      - run: pnpm run format:check
-      - run: pnpm run typecheck
-      # Acceptance criteria 11 and 13 (§9). Also enforced pre-commit via lefthook.
-      - run: pnpm run lint:no-deep-imports
-      - run: pnpm run lint:neutrality
-      - run: pnpm run lint:dead-code
-      - run: pnpm run test:coverage
-      # Uploaded from one leg only. The matrix legs produce identical coverage, so uploading both
-      # just adds noise to the Codecov report.
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: matrix.node-version == env.PRIMARY_NODE_VERSION
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage/coverage-final.json
-          flags: unit
-          fail_ci_if_error: true
+          cache: pnpm
 
-  # Exercised against the Pub/Sub emulator (which supports schemas) and a real Postgres. No GCP
-  # project, credentials or spend required.
-  integration:
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Compiles to dist/ on every Node major, as the pre-standard `ci` job did.
+      - name: Build
+        run: pnpm run build
+
+      # `lint` is ESLint plus the type check (tsconfig.typecheck.json).
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Check formatting
+        run: pnpm run format:check
+
+      # Acceptance criteria 11 and 13 (§9). Also enforced pre-commit via lefthook.
+      - name: Check for deep imports into Nest internals
+        run: pnpm run lint:no-deep-imports
+
+      - name: Check library neutrality
+        run: pnpm run lint:neutrality
+
+      - name: Check for dead code
+        run: pnpm run lint:dead-code
+
+      - name: Test
+        if: matrix.node-version != 22
+        run: pnpm test
+
+      - name: Test with coverage
+        if: matrix.node-version == 22
+        run: pnpm run test:coverage
+
+      # Uploading to Codecov needs an OIDC token, so it happens in its own job
+      # (coverage-upload). This job runs installed dependencies and PR code and
+      # must not hold id-token: write. One leg only: the legs produce identical
+      # coverage, so uploading all of them just adds noise to the report.
+      - name: Save coverage reports
+        if: ${{ !cancelled() && matrix.node-version == 22 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-reports
+          path: |
+            coverage/lcov.info
+            test-report.junit.xml
+          if-no-files-found: ignore
+          retention-days: 1
+
+  coverage-upload:
+    name: Upload coverage
+    # The project total is the union of two uploads: the `unit` flag from `test`
+    # and the `integration` flag from `integration` (see codecov.yml).
+    needs: [test, integration]
+    # Fork PRs get no OIDC token, so the upload is skipped for them rather
+    # than failing; a skipped job counts as success in ci-ok.
+    if: ${{ !cancelled() && needs.test.result != 'skipped' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # tokenless Codecov upload via OIDC
+    steps:
+      # Checked out only for Codecov's path mapping; no dependency or project
+      # code runs in this job.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch coverage reports
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-reports
+
+      - name: Fetch integration coverage report
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-integration
+          path: integration-coverage
+
+      - name: Upload coverage to Codecov
+        if: ${{ hashFiles('coverage/lcov.info') != '' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: coverage/lcov.info
+          flags: unit
+          disable_search: true
+
+      # Under its own flag so the project total counts code reachable only
+      # against a real broker or database (the default client, the SQL store).
+      - name: Upload integration coverage to Codecov
+        if: ${{ hashFiles('integration-coverage/lcov.info') != '' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: integration-coverage/lcov.info
+          flags: integration
+          disable_search: true
+
+      - name: Upload test results to Codecov
+        if: ${{ hashFiles('test-report.junit.xml') != '' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          report_type: test_results
+          files: test-report.junit.xml
+          flags: unit
+          disable_search: true
+
+  verify-pack:
+    name: Verify packed tarballs
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Verify packed tarballs
+        run: pnpm run verify:pack
+
+  # OSV-Scanner (blocking): fails on known vulnerabilities in dependencies.
+  osv-scanner:
+    name: OSV-Scanner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run OSV-Scanner
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --recursive
+            --config
+            osv-scanner.toml
+            .
+
+  # CodeQL: the job fails on analysis errors; alerts appear in the Security tab and
+  # are not a merge gate. Needs security-events: write, and code scanning must be
+  # available for the repository (public, or GitHub Advanced Security).
+  codeql:
+    name: CodeQL
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: javascript-typescript
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: "/language:javascript-typescript"
+
+  # Exercised against the Pub/Sub emulator (which supports schemas) and a real
+  # Postgres. No GCP project, credentials or spend required.
+  integration:
+    name: Integration (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        node-version: ["22", "24", "26"]
-    name: integration (node ${{ matrix.node-version }})
+        node-version: [22, 24, 26]
     services:
       postgres:
         image: postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a # 16
@@ -80,13 +257,18 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node-version }}
-          cache: "pnpm"
+          cache: pnpm
+
       - name: Start Pub/Sub emulator
         run: |
           # google-cloud-cli:emulators, pinned by digest like the actions (a comment cannot follow the \).
@@ -94,60 +276,96 @@ jobs:
             gcr.io/google.com/cloudsdktool/google-cloud-cli@sha256:17b4e7f940db19984c051a321c32f57bf679cb7148835fd16ddc7ce2908a70d8 \
             gcloud beta emulators pubsub start --project=werken-ci --host-port=0.0.0.0:8085
           timeout 120 bash -c 'until curl -s -o /dev/null http://localhost:8085/v1/projects/werken-ci/topics; do sleep 2; done'
-      - run: pnpm install --frozen-lockfile
-      # The SIGTERM drain test spawns a real child process against the built package, so the
-      # integration suite needs dist/ present. That path is also the most Node-version-sensitive
-      # thing here, which is why integration is matrixed too rather than pinned to one major.
-      - run: pnpm run build
-      - run: pnpm vitest run --coverage --config vitest.integration.config.ts
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The SIGTERM drain test spawns a real child process against the built
+      # package, so the integration suite needs dist/ present. That path is also
+      # the most Node-version-sensitive thing here, which is why integration is
+      # matrixed too rather than pinned to one major.
+      - name: Build
+        run: pnpm run build
+
+      - name: Run integration tests
+        run: pnpm vitest run --coverage --config vitest.integration.config.ts
         env:
           PUBSUB_EMULATOR_HOST: localhost:8085
           PUBSUB_PROJECT_ID: werken-ci
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/werken_test
-          # Turns a skipped integration test into a failure. Without it, an emulator that failed to
-          # start would skip all seven files and still report success, indistinguishable from a
-          # healthy run because the unit job legitimately skips the same files.
+          # Turns a skipped integration test into a failure. Without it, an
+          # emulator that failed to start would skip every integration file and
+          # still report success, indistinguishable from a healthy run because
+          # the unit job legitimately skips the same files.
           WERKEN_REQUIRE_INTEGRATION: "1"
-      # Uploaded under its own flag so the project total is the union of both suites. Without this
-      # half, code reachable only against a real broker or database — the default client, the SQL
-      # store — counts as uncovered, and the reported number cannot distinguish "tested in the
-      # integration job" from "tested nowhere". One leg only, as above.
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        if: matrix.node-version == env.PRIMARY_NODE_VERSION
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage/coverage-final.json
-          flags: integration
-          fail_ci_if_error: true
 
-  # Nest 12 readiness. Non-blocking by design: it warns us before Nest 12 lands, without
-  # gating merges on an upstream prerelease. One Node version is enough for a compatibility canary.
+      # Staged into its own directory so the artifact root is deterministic.
+      # Uploaded by coverage-upload (OIDC), from one leg only, as for `test`.
+      - name: Save integration coverage report
+        if: ${{ !cancelled() && matrix.node-version == 22 }}
+        run: |
+          mkdir -p integration-coverage
+          cp coverage/lcov.info integration-coverage/lcov.info
+
+      - name: Upload integration coverage report
+        if: ${{ !cancelled() && matrix.node-version == 22 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-integration
+          path: integration-coverage/
+          if-no-files-found: ignore
+          retention-days: 1
+
+  # Nest 12 readiness. Non-blocking by design (a declared canary, so NOT in
+  # `ci-ok.needs`): it warns us before Nest 12 lands, without gating merges on
+  # an upstream prerelease. One Node version is enough for a compatibility canary.
   nest-next:
+    name: Nest 12 canary
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
-          version: ${{ env.PNPM_VERSION }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.PRIMARY_NODE_VERSION }}
-          cache: "pnpm"
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm add -D -w @nestjs/common@next @nestjs/core@next @nestjs/microservices@next
-      - run: pnpm run build
-      - run: pnpm run test
+          persist-credentials: false
 
-  osv-scanner:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Run OSV-Scanner
-        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          scan-args: |-
-            --recursive
-            .
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Add the Nest prereleases
+        run: pnpm add -D -w @nestjs/common@next @nestjs/core@next @nestjs/microservices@next
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Test
+        run: pnpm run test
+
+  # The only required status check besides `pr-title`. Fails unless
+  # every job in `needs` succeeded; a skipped job counts as success.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [test, integration, coverage-upload, verify-pack, osv-scanner, codeql]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require all jobs to succeed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          for result in $RESULTS; do
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
+              echo "::error::A required job finished with result: $result"
+              exit 1
+            fi
+          done

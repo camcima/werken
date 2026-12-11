@@ -7,7 +7,20 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   prettier,
   {
-    ignores: ["**/dist/", "**/node_modules/", "**/*.js", "**/*.mjs", "**/*.cjs", "!eslint.config.js"],
+    ignores: [
+      "**/dist/",
+      "**/node_modules/",
+      "**/*.js",
+      "**/*.mjs",
+      "**/*.cjs",
+      "!eslint.config.js",
+      // Byte-copied from lib-standards (same list as .prettierignore). Already covered by the
+      // extension globs above; listed explicitly so the exclusion survives if those are narrowed.
+      "scripts/lib/",
+      "scripts/release-guard.mjs",
+      "scripts/release-notes.mjs",
+      "scripts/verify-pack.mjs",
+    ],
   },
   {
     rules: {
