@@ -32,8 +32,8 @@ defines all of them:
 
 | Script          | Command                                                   | Used by                               |
 | --------------- | --------------------------------------------------------- | ------------------------------------- |
-| `lint`          | `eslint . && pnpm run typecheck`                          | CI, `release-it` `before:init`        |
-| `format:check`  | `prettier --check .`                                      | CI                                    |
+| `lint`          | `typecheck`, `oxlint --deny-warnings`, then the `lint:no-deep-imports` and `lint:neutrality` gates | CI, `release-it` `before:init`        |
+| `format:check`  | `oxfmt --check`                                           | CI                                    |
 | `test`          | `vitest run`                                              | CI, `release-it` `before:init`        |
 | `test:coverage` | `vitest run --coverage` plus the JUnit reporter           | CI (Node 22 leg, uploaded to Codecov) |
 | `build`         | `sh scripts/build.sh` (dual ESM + CJS)                    | CI, `release.yml`, `after:bump`       |
@@ -44,7 +44,8 @@ defines all of them:
 
 Required devDependencies: `release-it`, `@release-it/conventional-changelog`, `publint`,
 `@arethetypeswrong/cli` (`verify-pack.mjs` runs `publint` and `attw`), `lefthook`,
-`@commitlint/cli` and `@commitlint/config-conventional`, plus whatever `lint`, `format:check`,
+`@commitlint/cli` and `@commitlint/config-conventional`, `oxlint`, `oxlint-tsgolint` (the
+type-aware rules) and `oxfmt` (pinned exactly, Dependabot `oxc` group), plus whatever `lint`, `format:check`,
 `test` and `build` use.
 
 `verify:pack` here runs the **full attw profile** (no `--attw-profile`), which also checks
@@ -59,7 +60,7 @@ The repo-specific lockstep hooks in `.release-it.json` run `npm version` in ever
 standard `build` and `verify:pack`.
 
 The repo also keeps `lint:no-deep-imports`, `lint:neutrality` and `lint:dead-code` (see
-[CONTRIBUTING.md](./CONTRIBUTING.md#quality-gates)); CI runs them on every `Test` leg.
+[CONTRIBUTING.md](./CONTRIBUTING.md#quality-gates)); `lint:no-deep-imports` and `lint:neutrality` run inside `lint`; CI runs `lint:dead-code` on every `Test` leg.
 
 ## Prerequisites
 

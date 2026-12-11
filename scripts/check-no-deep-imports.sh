@@ -5,7 +5,7 @@
 # exactly the kind of code that tends to reach inside. Where a type is not publicly exported,
 # re-declare a minimal structural type locally instead (§2.3).
 #
-# A backstop to ESLint's no-restricted-imports, which parses imports properly but ignores .js, .cjs
+# A backstop to oxlint's no-restricted-imports, which parses imports properly but ignores .js, .cjs
 # and .mjs files. So this script matches the quoted specifier itself rather than any one import
 # syntax: `from "…"`, a side-effect `import "…"`, `require("…")` and `import("…")` all contain it,
 # and a specifier cannot wrap onto another line even when the import statement does.

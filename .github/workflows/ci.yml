@@ -53,19 +53,13 @@ jobs:
       - name: Build
         run: pnpm run build
 
-      # `lint` is ESLint plus the type check (tsconfig.typecheck.json).
+      # `lint` is the type check (tsconfig.json), oxlint, and the deep-import and
+      # neutrality gates (acceptance criteria 11 and 13, §9), which are no longer hook jobs.
       - name: Lint
         run: pnpm run lint
 
       - name: Check formatting
         run: pnpm run format:check
-
-      # Acceptance criteria 11 and 13 (§9). Also enforced pre-commit via lefthook.
-      - name: Check for deep imports into Nest internals
-        run: pnpm run lint:no-deep-imports
-
-      - name: Check library neutrality
-        run: pnpm run lint:neutrality
 
       - name: Check for dead code
         run: pnpm run lint:dead-code

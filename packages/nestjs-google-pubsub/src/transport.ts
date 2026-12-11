@@ -23,7 +23,7 @@ import type { IncomingMessage } from "./types.js";
 
 export type WerkenTransportStatus = "connected" | "disconnected";
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- shape required by Server's EventsMap constraint
+// oxlint-disable-next-line typescript/no-unsafe-function-type -- shape required by Server's EventsMap constraint
 export interface WerkenTransportEvents extends Record<string, Function> {
   error: (error: unknown) => void;
   close: () => void;
@@ -60,7 +60,7 @@ export class WerkenPubSubTransport
    * after it would be a live consumer no later close() could stop; startup checks this instead.
    */
   private closeRequested = false;
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Server<EventsMap> constrains to Record<string, Function>, so this is the type Nest hands us
+  // oxlint-disable-next-line typescript/no-unsafe-function-type -- Server<EventsMap> constrains to Record<string, Function>, so this is the type Nest hands us
   private readonly listeners = new Map<keyof WerkenTransportEvents, Function[]>();
   private pipeline: MessagePipeline;
   private readonly idempotencyStore: IdempotencyStore;

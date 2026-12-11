@@ -1,13 +1,4 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "outDir": "dist",
-    "rootDir": "src"
-  },
-  "include": ["src"],
-  "references": [
-    {
-      "path": "../../packages/nestjs-google-pubsub"
-    }
-  ]
+  "extends": "../../tsconfig.json",
+  "include": ["src", "tests"]
 }

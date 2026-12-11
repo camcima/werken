@@ -3,7 +3,7 @@
 #
 # The guard exists because `tsc --build` fails with TS18002 on a root config whose `files` and
 # `references` are both empty — the state this repo is in until the first package lands at M1.
-# Once packages/*/tsconfig.json exist and are referenced from tsconfig.json, the guard is inert.
+# Once packages/*/tsconfig.build.json exist and are referenced from tsconfig.build.json, the guard is inert.
 set -e
 
 if [ ! -d packages ] || [ -z "$(ls -A packages 2>/dev/null)" ]; then
@@ -11,6 +11,6 @@ if [ ! -d packages ] || [ -z "$(ls -A packages 2>/dev/null)" ]; then
   exit 0
 fi
 
-tsc --build
+tsc --build tsconfig.build.json
 tsc --build tsconfig.cjs.json
 sh scripts/add-cjs-package-json.sh

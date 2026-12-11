@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // The shared rules live in .oxlint/standard.json, byte-copied from the standard. This file
+  // adds only what is specific to this repo: `ignorePatterns` (oxlint already skips what
+  // .gitignore lists) and `overrides`, each disable with its reason.
+  "extends": ["./.oxlint/standard.json"],
+  "options": {
+    "typeAware": true
+  },
+  "ignorePatterns": ["**/dist/", "**/node_modules/"],
+  "overrides": [
+    {
+      // §2.3 hard rule: no deep imports into Nest internals. Belt and braces alongside
+      // scripts/check-no-deep-imports.sh, which is the CI-enforced gate; this catches it in the editor.
+      "files": ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                // The bare forms too: `@nestjs/core/dist` resolves to the directory index, and `dist/*` alone
+                // needs a segment after it.
+                "group": [
+                  "@nestjs/*/dist",
+                  "@nestjs/*/dist/*",
+                  "@nestjs/*/internal",
+                  "@nestjs/*/internal/*"
+                ],
+                "message": "No deep imports into Nest internals (§2.3). Use a public entry point, or re-declare a minimal structural type locally."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

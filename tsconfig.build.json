@@ -1,0 +1,20 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/cloudevents/tsconfig.build.json"
+    },
+    {
+      "path": "packages/nestjs-google-pubsub/tsconfig.build.json"
+    },
+    {
+      "path": "examples/minimal-consumer/tsconfig.build.json"
+    },
+    {
+      "path": "examples/advanced-consumer/tsconfig.build.json"
+    },
+    {
+      "path": "examples/publisher/tsconfig.build.json"
+    }
+  ]
+}

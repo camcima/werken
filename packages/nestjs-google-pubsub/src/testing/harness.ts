@@ -37,10 +37,10 @@ export interface EmitOptions {
 
 export interface WerkenTestHarnessOptions {
   /** The Nest module under test — normally the worker module. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches Nest's own module typing
+  // oxlint-disable-next-line typescript/no-explicit-any -- matches Nest's own module typing
   readonly module: any;
   /** Provider overrides, so ports can be replaced with fakes. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- provider tokens are untyped in Nest
+  // oxlint-disable-next-line typescript/no-explicit-any -- provider tokens are untyped in Nest
   readonly overrides?: Array<{ provide: any; useValue: any }>;
   /**
    * Schema handling. `passthrough` — the only mode — sends payloads as plain JSON with no schema

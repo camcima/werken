@@ -11,7 +11,7 @@ export interface SubscriptionLike {
   exists?(): Promise<[boolean]>;
   // Signature kept wide enough for both `@google-cloud/pubsub`'s Subscription and a plain
   // EventEmitter, so the transport can be driven in-memory by the test harness.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- must match EventEmitter's own `on`, which uses any[]
+  // oxlint-disable-next-line typescript/no-explicit-any -- must match EventEmitter's own `on`, which uses any[]
   on(event: string, listener: (...args: any[]) => void): unknown;
   /** Called with "message" to stop taking work while the error listener stays attached. */
   removeAllListeners(event?: string): unknown;

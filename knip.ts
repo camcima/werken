@@ -7,7 +7,7 @@ import type { KnipConfig } from "knip";
  * repo just narrowed its public API — once the barrel stops re-exporting the whole engine, an
  * internal symbol that loses its last caller becomes genuinely unreachable rather than
  * "maybe someone imports it", and nothing else in the toolchain notices. `tsc` does not report an
- * unused export, and ESLint only sees one file at a time.
+ * unused export, and oxlint only sees one file at a time.
  */
 const config: KnipConfig = {
   workspaces: {
