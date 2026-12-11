@@ -48,17 +48,17 @@ The repository is a pnpm workspace of two published packages (`packages/cloudeve
 
 Both lefthook and CI run these. `pnpm run <name>`:
 
-| Gate                     | What it enforces                                                                        |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `build`                  | Dual ESM + CJS compile via project references                                           |
+| Gate                     | What it enforces                                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `build`                  | Dual ESM + CJS compile via project references                                                                        |
 | `lint`                   | `typecheck`, oxlint (including a `no-restricted-imports` rule for Nest internals), then the two `lint:*` gates below |
-| `typecheck`              | `tsc` over src, tests, the examples and the root configs                                |
-| `format:check`           | oxfmt                                                                                  |
-| `test` / `test:coverage` | Vitest; `test:coverage` also writes `coverage/lcov.info` and the JUnit report           |
-| `lint:no-deep-imports`   | Acceptance criterion 11: no `@nestjs/*/dist/*` or `/internal/*` imports                 |
-| `lint:neutrality`        | Acceptance criterion 13: no employer or domain nouns in `packages/*/src`                |
-| `lint:dead-code`         | Knip: unused files, exports and dependencies across the workspace                       |
-| `verify:pack`            | Packs both tarballs, loads every entry point as ESM and CommonJS, runs publint and attw |
+| `typecheck`              | `tsc` over src, tests, the examples and the root configs                                                             |
+| `format:check`           | oxfmt                                                                                                                |
+| `test` / `test:coverage` | Vitest; `test:coverage` also writes `coverage/lcov.info` and the JUnit report                                        |
+| `lint:no-deep-imports`   | Acceptance criterion 11: no `@nestjs/*/dist/*` or `/internal/*` imports                                              |
+| `lint:neutrality`        | Acceptance criterion 13: no employer or domain nouns in `packages/*/src`                                             |
+| `lint:dead-code`         | Knip: unused files, exports and dependencies across the workspace                                                    |
+| `verify:pack`            | Packs both tarballs, loads every entry point as ESM and CommonJS, runs publint and attw                              |
 
 The `lint:*` checks exist because this library is meant to be handed to another team and reused
 unmodified. If a change seems to require the library to understand a domain concept, the design is

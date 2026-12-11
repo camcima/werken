@@ -1,11 +1,9 @@
 {
   "name": "@werken/monorepo",
+  "version": "0.9.1",
   "private": true,
+  "license": "MIT",
   "type": "module",
-  "packageManager": "pnpm@11.29.0",
-  "engines": {
-    "node": ">=22"
-  },
   "scripts": {
     "hooks:install": "lefthook install",
     "build": "sh scripts/build.sh",
@@ -60,6 +58,8 @@
     "vite": "~8.4.1",
     "vitest": "^5.1.2"
   },
-  "version": "0.9.1",
-  "license": "MIT"
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@11.29.0"
 }

@@ -157,7 +157,7 @@ In `vitest.shared.ts`:
 
 ```ts
 /** Files owned by the integration run. Excluded from the unit run so neither reports skips. */
-export const INTEGRATION_GLOB = "{packages,examples}/*/tests/integration/**/*.test.ts";
+export const INTEGRATION_GLOB = '{packages,examples}/*/tests/integration/**/*.test.ts';
 ```
 
 - [ ] **Step 4: Repoint every importer**
@@ -180,7 +180,7 @@ git mv packages/nestjs-google-pubsub/tests/integration/example-worker.integratio
 Then fix its `WORKER` constant, which is now two directories shallower:
 
 ```ts
-const WORKER = fileURLToPath(new URL("../../dist/main.worker.js", import.meta.url));
+const WORKER = fileURLToPath(new URL('../../dist/main.worker.js', import.meta.url));
 ```
 
 - [ ] **Step 6: Add the root workspace to knip**
@@ -313,7 +313,7 @@ No infrastructure. The handler and its routing are pure logic, so the harness co
 
 export interface ProjectionChange {
   readonly shipmentId: string;
-  readonly status: "ready" | "cancelled";
+  readonly status: 'ready' | 'cancelled';
   readonly carrier?: string;
   readonly occurredAt: Date;
 }
@@ -329,13 +329,13 @@ export abstract class ShipmentProjection {
 `examples/advanced-consumer/tests/shipment-events.consumer.test.ts`:
 
 ```ts
-import "reflect-metadata";
-import { afterEach, describe, expect, test } from "vitest";
-import { createWerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
-import type { WerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
-import { WorkerModule } from "../src/worker.module.js";
-import { ShipmentProjection } from "../src/domain/ports.js";
-import type { ProjectionChange } from "../src/domain/ports.js";
+import 'reflect-metadata';
+import { afterEach, describe, expect, test } from 'vitest';
+import { createWerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
+import type { WerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
+import { WorkerModule } from '../src/worker.module.js';
+import { ShipmentProjection } from '../src/domain/ports.js';
+import type { ProjectionChange } from '../src/domain/ports.js';
 
 class RecordingProjection extends ShipmentProjection {
   readonly applied: ProjectionChange[] = [];
@@ -349,7 +349,7 @@ class RecordingProjection extends ShipmentProjection {
  * in memory. It is `schemas: "passthrough"`, so payloads here are plain JSON — Avro decoding is
  * exercised against the emulator in tests/integration instead.
  */
-describe("shipment events consumer", () => {
+describe('shipment events consumer', () => {
   let harness: WerkenTestHarness;
   let projection: RecordingProjection;
 
@@ -365,33 +365,41 @@ describe("shipment events consumer", () => {
     });
   };
 
-  test("projects a ready event matched by the wildcard route", async () => {
+  test('projects a ready event matched by the wildcard route', async () => {
     await start();
 
-    await harness.emit("com.example.shipment.ready.v1", { shipmentId: "s-1", carrier: "dhl" }, { subject: "s-1" });
+    await harness.emit(
+      'com.example.shipment.ready.v1',
+      { shipmentId: 's-1', carrier: 'dhl' },
+      { subject: 's-1' },
+    );
 
     expect(projection.applied).toEqual([
-      { shipmentId: "s-1", status: "ready", carrier: "dhl", occurredAt: expect.any(Date) },
+      { shipmentId: 's-1', status: 'ready', carrier: 'dhl', occurredAt: expect.any(Date) },
     ]);
     expect(harness.acked).toHaveLength(1);
   });
 
   // The exact pattern must win over com.example.shipment.* — otherwise a cancellation would be
   // projected as a ready, which is silent data corruption rather than a loud failure.
-  test("routes a cancellation to the exact handler, not the wildcard", async () => {
+  test('routes a cancellation to the exact handler, not the wildcard', async () => {
     await start();
 
-    await harness.emit("com.example.shipment.cancelled.v1", { shipmentId: "s-2" }, { subject: "s-2" });
+    await harness.emit(
+      'com.example.shipment.cancelled.v1',
+      { shipmentId: 's-2' },
+      { subject: 's-2' },
+    );
 
     expect(projection.applied).toEqual([
-      { shipmentId: "s-2", status: "cancelled", carrier: undefined, occurredAt: expect.any(Date) },
+      { shipmentId: 's-2', status: 'cancelled', carrier: undefined, occurredAt: expect.any(Date) },
     ]);
   });
 
-  test("dead-letters a shipment id the payload never carried", async () => {
+  test('dead-letters a shipment id the payload never carried', async () => {
     await start();
 
-    await harness.emit("com.example.shipment.ready.v1", { carrier: "dhl" }, { subject: "none" });
+    await harness.emit('com.example.shipment.ready.v1', { carrier: 'dhl' }, { subject: 'none' });
 
     expect(projection.applied).toHaveLength(0);
     expect(harness.deadLettered).toHaveLength(1);
@@ -413,11 +421,11 @@ Expected: FAIL — cannot resolve `../src/worker.module.js`.
 `examples/advanced-consumer/src/adapters/inbound/shipment-events.consumer.ts`:
 
 ```ts
-import { Controller } from "@nestjs/common";
-import { Ctx, EventPattern, Payload } from "@nestjs/microservices";
-import { TerminalEventError } from "@werken/nestjs-google-pubsub";
-import type { CloudEventContext } from "@werken/nestjs-google-pubsub";
-import { ShipmentProjection } from "../../domain/ports.js";
+import { Controller } from '@nestjs/common';
+import { Ctx, EventPattern, Payload } from '@nestjs/microservices';
+import { TerminalEventError } from '@werken/nestjs-google-pubsub';
+import type { CloudEventContext } from '@werken/nestjs-google-pubsub';
+import { ShipmentProjection } from '../../domain/ports.js';
 
 interface ShipmentEventV1 {
   readonly shipmentId?: string;
@@ -432,21 +440,21 @@ export class ShipmentEventsConsumer {
    * Everything on the shipment stream except cancellation. The exact pattern below outranks this
    * one, which is what lets a new shipment event type land here without a code change.
    */
-  @EventPattern("com.example.shipment.*")
+  @EventPattern('com.example.shipment.*')
   async onShipmentEvent(@Payload() data: ShipmentEventV1, @Ctx() ctx: CloudEventContext) {
     await this.projection.apply({
       shipmentId: requireShipmentId(data),
-      status: "ready",
+      status: 'ready',
       carrier: data.carrier ?? undefined,
       occurredAt: ctx.time,
     });
   }
 
-  @EventPattern("com.example.shipment.cancelled.v1")
+  @EventPattern('com.example.shipment.cancelled.v1')
   async onShipmentCancelled(@Payload() data: ShipmentEventV1, @Ctx() ctx: CloudEventContext) {
     await this.projection.apply({
       shipmentId: requireShipmentId(data),
-      status: "cancelled",
+      status: 'cancelled',
       carrier: undefined,
       occurredAt: ctx.time,
     });
@@ -458,8 +466,8 @@ export class ShipmentEventsConsumer {
  * retrying only burns the budget. The detail rides along into `werken-dl-detail`.
  */
 function requireShipmentId(data: ShipmentEventV1): string {
-  if (data.shipmentId === undefined || data.shipmentId === "") {
-    throw new TerminalEventError("payload carries no shipmentId", { received: Object.keys(data) });
+  if (data.shipmentId === undefined || data.shipmentId === '') {
+    throw new TerminalEventError('payload carries no shipmentId', { received: Object.keys(data) });
   }
   return data.shipmentId;
 }
@@ -468,10 +476,10 @@ function requireShipmentId(data: ShipmentEventV1): string {
 `examples/advanced-consumer/src/worker.module.ts`:
 
 ```ts
-import { Module } from "@nestjs/common";
-import { ShipmentEventsConsumer } from "./adapters/inbound/shipment-events.consumer.js";
-import { ShipmentProjection } from "./domain/ports.js";
-import { PgShipmentProjection } from "./adapters/outbound/pg-projection.js";
+import { Module } from '@nestjs/common';
+import { ShipmentEventsConsumer } from './adapters/inbound/shipment-events.consumer.js';
+import { ShipmentProjection } from './domain/ports.js';
+import { PgShipmentProjection } from './adapters/outbound/pg-projection.js';
 
 @Module({
   controllers: [ShipmentEventsConsumer],
@@ -485,7 +493,7 @@ Note: `PgShipmentProjection` arrives in Task 4. Until then, temporarily provide 
 ```ts
 class UnconfiguredProjection extends ShipmentProjection {
   async apply() {
-    throw new Error("werken example: no projection configured");
+    throw new Error('werken example: no projection configured');
   }
 }
 ```
@@ -533,32 +541,32 @@ The `SqlExecutor` contract is where the README says precision is load-bearing: `
 `examples/advanced-consumer/tests/pg-executor.test.ts`:
 
 ```ts
-import { describe, expect, test, vi } from "vitest";
-import { createPgExecutor } from "../src/adapters/outbound/pg-executor.js";
+import { describe, expect, test, vi } from 'vitest';
+import { createPgExecutor } from '../src/adapters/outbound/pg-executor.js';
 
 /** `pg` types QueryResult.rowCount as `number | null`. Null must read as zero, not NaN. */
-describe("pg executor", () => {
-  test("reports the row count the driver returned", async () => {
+describe('pg executor', () => {
+  test('reports the row count the driver returned', async () => {
     const pool = { query: vi.fn(async () => ({ rowCount: 1 })) };
     const executor = createPgExecutor(pool as never);
 
-    expect(await executor.execute("SELECT 1", [])).toEqual({ rowCount: 1 });
+    expect(await executor.execute('SELECT 1', [])).toEqual({ rowCount: 1 });
   });
 
-  test("reads a null row count as zero", async () => {
+  test('reads a null row count as zero', async () => {
     const pool = { query: vi.fn(async () => ({ rowCount: null })) };
     const executor = createPgExecutor(pool as never);
 
-    expect(await executor.execute("SELECT 1", [])).toEqual({ rowCount: 0 });
+    expect(await executor.execute('SELECT 1', [])).toEqual({ rowCount: 0 });
   });
 
-  test("passes sql and params straight through", async () => {
+  test('passes sql and params straight through', async () => {
     const pool = { query: vi.fn(async () => ({ rowCount: 0 })) };
     const executor = createPgExecutor(pool as never);
 
-    await executor.execute("SELECT $1", ["x"]);
+    await executor.execute('SELECT $1', ['x']);
 
-    expect(pool.query).toHaveBeenCalledWith("SELECT $1", ["x"]);
+    expect(pool.query).toHaveBeenCalledWith('SELECT $1', ['x']);
   });
 });
 ```
@@ -576,8 +584,8 @@ Expected: FAIL — cannot resolve `../src/adapters/outbound/pg-executor.js`.
 `examples/advanced-consumer/src/adapters/outbound/pg-executor.ts`:
 
 ```ts
-import type { Pool } from "pg";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import type { Pool } from 'pg';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 /**
  * Mode A: a pool-backed executor. The dedup insert runs in its own transaction, separate from the
@@ -601,13 +609,13 @@ export function createPgExecutor(pool: Pool): SqlExecutor {
 `examples/advanced-consumer/src/adapters/outbound/pg-projection.ts`:
 
 ```ts
-import { Inject, Injectable } from "@nestjs/common";
-import type { Pool } from "pg";
-import { ShipmentProjection } from "../../domain/ports.js";
-import type { ProjectionChange } from "../../domain/ports.js";
+import { Inject, Injectable } from '@nestjs/common';
+import type { Pool } from 'pg';
+import { ShipmentProjection } from '../../domain/ports.js';
+import type { ProjectionChange } from '../../domain/ports.js';
 
 /** DI token for the shared pool, so the projection and the idempotency store use one connection set. */
-export const PG_POOL = Symbol("PG_POOL");
+export const PG_POOL = Symbol('PG_POOL');
 
 @Injectable()
 export class PgShipmentProjection extends ShipmentProjection {
@@ -634,11 +642,11 @@ export class PgShipmentProjection extends ShipmentProjection {
 Replace the `UnconfiguredProjection` stub in `examples/advanced-consumer/src/worker.module.ts`:
 
 ```ts
-import { Module } from "@nestjs/common";
-import { Pool } from "pg";
-import { ShipmentEventsConsumer } from "./adapters/inbound/shipment-events.consumer.js";
-import { ShipmentProjection } from "./domain/ports.js";
-import { PG_POOL, PgShipmentProjection } from "./adapters/outbound/pg-projection.js";
+import { Module } from '@nestjs/common';
+import { Pool } from 'pg';
+import { ShipmentEventsConsumer } from './adapters/inbound/shipment-events.consumer.js';
+import { ShipmentProjection } from './domain/ports.js';
+import { PG_POOL, PgShipmentProjection } from './adapters/outbound/pg-projection.js';
 
 @Module({
   controllers: [ShipmentEventsConsumer],
@@ -659,10 +667,10 @@ export class WorkerModule {}
  */
 function requireDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
-  if (url === undefined || url === "") {
+  if (url === undefined || url === '') {
     throw new Error(
-      "werken example: DATABASE_URL is not set. Start Postgres with `docker compose up -d` and use " +
-        "postgresql://postgres:postgres@localhost:55432/werken_test",
+      'werken example: DATABASE_URL is not set. Start Postgres with `docker compose up -d` and use ' +
+        'postgresql://postgres:postgres@localhost:55432/werken_test',
     );
   }
   return url;
@@ -727,16 +735,19 @@ DATABASE_URL check that fails startup rather than degrading."
 `examples/advanced-consumer/src/schema/reader-types.ts`:
 
 ```ts
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import avro from "avsc";
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import avro from 'avsc';
 
 /**
  * The READER schema — the shape this consumer was compiled against. Never the writer schema from
  * the registry: resolution is what lets a producer add a field without breaking us, and reading
  * with the writer's own type would silently adopt whatever it changed.
  */
-const DEFINITION = readFileSync(fileURLToPath(new URL("../../schema/shipment-events.avsc", import.meta.url)), "utf8");
+const DEFINITION = readFileSync(
+  fileURLToPath(new URL('../../schema/shipment-events.avsc', import.meta.url)),
+  'utf8',
+);
 
 const SHIPMENT_EVENT = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema);
 
@@ -746,7 +757,7 @@ const SHIPMENT_EVENT = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema
  * make the codec fail closed, which is what we want for anything unexpected.
  */
 export function readerTypeFor(schemaName: string): avro.Type | undefined {
-  return schemaName.endsWith("shipment-events") ? SHIPMENT_EVENT : undefined;
+  return schemaName.endsWith('shipment-events') ? SHIPMENT_EVENT : undefined;
 }
 ```
 
@@ -755,14 +766,14 @@ export function readerTypeFor(schemaName: string): avro.Type | undefined {
 `examples/advanced-consumer/src/main.worker.ts`:
 
 ```ts
-import "reflect-metadata";
-import { NestFactory } from "@nestjs/core";
-import { Pool } from "pg";
-import { WerkenPubSubTransport } from "@werken/nestjs-google-pubsub";
-import { WorkerModule } from "./worker.module.js";
-import { PG_POOL } from "./adapters/outbound/pg-projection.js";
-import { createPgExecutor } from "./adapters/outbound/pg-executor.js";
-import { readerTypeFor } from "./schema/reader-types.js";
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { Pool } from 'pg';
+import { WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
+import { WorkerModule } from './worker.module.js';
+import { PG_POOL } from './adapters/outbound/pg-projection.js';
+import { createPgExecutor } from './adapters/outbound/pg-executor.js';
+import { readerTypeFor } from './schema/reader-types.js';
 
 async function bootstrap() {
   const app = await NestFactory.createApplicationContext(WorkerModule, { bufferLogs: true });
@@ -780,21 +791,24 @@ async function bootstrap() {
 
     // The projection and the dedup marker share one pool, so both are Mode A against one database.
     idempotency: {
-      consumer: "shipment-projection",
+      consumer: 'shipment-projection',
       executor: () => createPgExecutor(pool),
     },
 
-    validation: { onInvalidEnvelope: "dead-letter", onDecodeFailure: "dead-letter" },
-    onUnhandledPattern: "ack",
+    validation: { onInvalidEnvelope: 'dead-letter', onDecodeFailure: 'dead-letter' },
+    onUnhandledPattern: 'ack',
 
     flowControl: { maxOutstandingMessages: 100, maxOutstandingBytes: 50 * 1024 * 1024 },
     ackDeadline: { initialMs: 60_000, maxExtensionMs: 600_000 },
     shutdownDrainTimeoutMs: 30_000,
 
-    telemetry: { serviceName: "shipment-projection" },
+    telemetry: { serviceName: 'shipment-projection' },
   });
 
-  const worker = await NestFactory.createMicroservice(WorkerModule, { strategy: transport, bufferLogs: true });
+  const worker = await NestFactory.createMicroservice(WorkerModule, {
+    strategy: transport,
+    bufferLogs: true,
+  });
   worker.enableShutdownHooks();
   await worker.listen();
 }
@@ -827,18 +841,21 @@ node "$(dirname "$0")/provision.mjs"
 `examples/advanced-consumer/scripts/provision.mjs`:
 
 ```js
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { Encodings, PubSub, SchemaTypes } from "@google-cloud/pubsub";
-import pg from "pg";
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Encodings, PubSub, SchemaTypes } from '@google-cloud/pubsub';
+import pg from 'pg';
 
 const PROJECT = process.env.GCP_PROJECT_ID;
-const SCHEMA_ID = "shipment-events";
-const TOPIC = "shipment-events";
-const SUBSCRIPTION = "shipment-projection";
-const DEAD_LETTER = "shipment-events-dead-letters";
+const SCHEMA_ID = 'shipment-events';
+const TOPIC = 'shipment-events';
+const SUBSCRIPTION = 'shipment-projection';
+const DEAD_LETTER = 'shipment-events-dead-letters';
 
-const definition = readFileSync(fileURLToPath(new URL("../schema/shipment-events.avsc", import.meta.url)), "utf8");
+const definition = readFileSync(
+  fileURLToPath(new URL('../schema/shipment-events.avsc', import.meta.url)),
+  'utf8',
+);
 const pubsub = new PubSub({ projectId: PROJECT });
 const ignoreExists = (error) => {
   if (error.code !== 6) throw error;
@@ -848,7 +865,10 @@ await pubsub.createSchema(SCHEMA_ID, SchemaTypes.Avro, definition).catch(ignoreE
 await pubsub
   .createTopic({
     name: TOPIC,
-    schemaSettings: { schema: `projects/${PROJECT}/schemas/${SCHEMA_ID}`, encoding: Encodings.Json },
+    schemaSettings: {
+      schema: `projects/${PROJECT}/schemas/${SCHEMA_ID}`,
+      encoding: Encodings.Json,
+    },
   })
   .catch(ignoreExists);
 await pubsub.createTopic(DEAD_LETTER).catch(ignoreExists);
@@ -876,7 +896,9 @@ await pool.query(`
 `);
 await pool.end();
 
-console.log(`provisioned topic=${TOPIC} subscription=${SUBSCRIPTION} dead-letter=${DEAD_LETTER} + Postgres tables`);
+console.log(
+  `provisioned topic=${TOPIC} subscription=${SUBSCRIPTION} dead-letter=${DEAD_LETTER} + Postgres tables`,
+);
 ```
 
 - [ ] **Step 5: Write the example README**
@@ -1018,19 +1040,25 @@ policies, and a provisioning script for both examples."
 `examples/publisher/tests/publish.test.ts`:
 
 ```ts
-import { describe, expect, test, vi } from "vitest";
-import type { PubSubClientLike } from "@werken/nestjs-google-pubsub";
-import { buildPublisher, shipmentEvents } from "../src/main.js";
+import { describe, expect, test, vi } from 'vitest';
+import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
+import { buildPublisher, shipmentEvents } from '../src/main.js';
 
 function fakeClient() {
-  const published: Array<{ topic: string; data: Buffer; attributes: Record<string, string>; orderingKey?: string }> =
-    [];
+  const published: Array<{
+    topic: string;
+    data: Buffer;
+    attributes: Record<string, string>;
+    orderingKey?: string;
+  }> = [];
   const client = {
     topic: vi.fn((topic: string) => ({
-      publishMessage: vi.fn(async (m: { data: Buffer; attributes: Record<string, string>; orderingKey?: string }) => {
-        published.push({ topic, ...m });
-        return `msg-${published.length}`;
-      }),
+      publishMessage: vi.fn(
+        async (m: { data: Buffer; attributes: Record<string, string>; orderingKey?: string }) => {
+          published.push({ topic, ...m });
+          return `msg-${published.length}`;
+        },
+      ),
     })),
     subscription: vi.fn(),
     close: vi.fn(async () => {}),
@@ -1038,39 +1066,39 @@ function fakeClient() {
   return { published, client: client as unknown as PubSubClientLike };
 }
 
-describe("publisher example", () => {
-  test("stamps a CloudEvents envelope on every event", async () => {
+describe('publisher example', () => {
+  test('stamps a CloudEvents envelope on every event', async () => {
     const { published, client } = fakeClient();
 
     await buildPublisher(client).publishBatch(shipmentEvents());
 
     expect(published.length).toBeGreaterThan(0);
     for (const message of published) {
-      expect(message.attributes["ce-specversion"]).toBe("1.0");
-      expect(message.attributes["ce-type"]).toMatch(/^com\.example\.shipment\./);
-      expect(message.attributes["ce-id"]).toBeTruthy();
+      expect(message.attributes['ce-specversion']).toBe('1.0');
+      expect(message.attributes['ce-type']).toMatch(/^com\.example\.shipment\./);
+      expect(message.attributes['ce-id']).toBeTruthy();
     }
   });
 
   // Ordering is off unless asked for. With it on, `subject` becomes the key, which is what keeps
   // two events for one shipment in order.
-  test("derives the ordering key from subject", async () => {
+  test('derives the ordering key from subject', async () => {
     const { published, client } = fakeClient();
 
     await buildPublisher(client).publishBatch(shipmentEvents());
 
-    expect(published[0].orderingKey).toBe(published[0].attributes["ce-subject"]);
+    expect(published[0].orderingKey).toBe(published[0].attributes['ce-subject']);
   });
 
   // Pub/Sub's JSON encoding is Avro JSON: a nullable union is {"string":"dhl"}, not "dhl". Plain
   // JSON is rejected outright by a schema-attached topic.
-  test("encodes the body as Avro JSON, not plain JSON", async () => {
+  test('encodes the body as Avro JSON, not plain JSON', async () => {
     const { published, client } = fakeClient();
 
     await buildPublisher(client).publishBatch(shipmentEvents());
 
-    const body = JSON.parse(published[0].data.toString("utf8")) as { carrier?: unknown };
-    expect(body.carrier).toEqual({ string: "dhl" });
+    const body = JSON.parse(published[0].data.toString('utf8')) as { carrier?: unknown };
+    expect(body.carrier).toEqual({ string: 'dhl' });
   });
 });
 ```
@@ -1088,12 +1116,16 @@ Expected: FAIL — cannot resolve `../src/main.js`.
 `examples/publisher/src/main.ts`:
 
 ```ts
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { PubSub } from "@google-cloud/pubsub";
-import avro from "avsc";
-import { PartialPublishError, createEventPublisher } from "@werken/nestjs-google-pubsub";
-import type { EventPublisher, PubSubClientLike, PublishRequest } from "@werken/nestjs-google-pubsub";
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { PubSub } from '@google-cloud/pubsub';
+import avro from 'avsc';
+import { PartialPublishError, createEventPublisher } from '@werken/nestjs-google-pubsub';
+import type {
+  EventPublisher,
+  PubSubClientLike,
+  PublishRequest,
+} from '@werken/nestjs-google-pubsub';
 
 export interface ShipmentEvent {
   readonly shipmentId: string;
@@ -1101,19 +1133,19 @@ export interface ShipmentEvent {
 }
 
 const DEFINITION = readFileSync(
-  fileURLToPath(new URL("../../advanced-consumer/schema/shipment-events.avsc", import.meta.url)),
-  "utf8",
+  fileURLToPath(new URL('../../advanced-consumer/schema/shipment-events.avsc', import.meta.url)),
+  'utf8',
 );
 const WRITER = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema);
 
 const TOPICS: Record<string, string> = {
-  "com.example.shipment.ready.v1": "shipment-events",
-  "com.example.shipment.cancelled.v1": "shipment-events",
+  'com.example.shipment.ready.v1': 'shipment-events',
+  'com.example.shipment.cancelled.v1': 'shipment-events',
 };
 
 export function buildPublisher(client: PubSubClientLike): EventPublisher {
   return createEventPublisher({
-    source: "https://example.com/shipping",
+    source: 'https://example.com/shipping',
     client,
     topicResolver: (type) => TOPICS[type],
 
@@ -1133,22 +1165,38 @@ export function buildPublisher(client: PubSubClientLike): EventPublisher {
 
 export function shipmentEvents(): Array<PublishRequest<ShipmentEvent>> {
   return [
-    { type: "com.example.shipment.ready.v1", data: { shipmentId: "s-1", carrier: "dhl" }, subject: "s-1" },
-    { type: "com.example.shipment.ready.v1", data: { shipmentId: "s-2", carrier: "ups" }, subject: "s-2" },
-    { type: "com.example.shipment.cancelled.v1", data: { shipmentId: "s-1", carrier: null }, subject: "s-1" },
+    {
+      type: 'com.example.shipment.ready.v1',
+      data: { shipmentId: 's-1', carrier: 'dhl' },
+      subject: 's-1',
+    },
+    {
+      type: 'com.example.shipment.ready.v1',
+      data: { shipmentId: 's-2', carrier: 'ups' },
+      subject: 's-2',
+    },
+    {
+      type: 'com.example.shipment.cancelled.v1',
+      data: { shipmentId: 's-1', carrier: null },
+      subject: 's-1',
+    },
   ];
 }
 
 async function main() {
-  const client = new PubSub({ projectId: process.env.GCP_PROJECT_ID! }) as unknown as PubSubClientLike;
+  const client = new PubSub({
+    projectId: process.env.GCP_PROJECT_ID!,
+  }) as unknown as PubSubClientLike;
   try {
     const ids = await buildPublisher(client).publishBatch(shipmentEvents());
-    console.log(`published ${ids.length} events: ${ids.join(", ")}`);
+    console.log(`published ${ids.length} events: ${ids.join(', ')}`);
   } catch (error) {
     // Pub/Sub has no multi-message transaction, so a partly-failed batch leaves the successes
     // published and impossible to unsend. Retrying the whole batch would duplicate them.
     if (error instanceof PartialPublishError) {
-      console.error(`published ${error.published.length}, failed ${error.failures.length} — retry only the failures`);
+      console.error(
+        `published ${error.published.length}, failed ${error.failures.length} — retry only the failures`,
+      );
       for (const failure of error.failures)
         console.error(`  [${failure.index}] ${failure.type}: ${String(failure.cause)}`);
     }
@@ -1218,20 +1266,20 @@ publishBatch and PartialPublishError — none of which had a runnable reference.
 - [ ] **Step 1: Write the test**
 
 ```ts
-import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import pg from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { skipUnlessAvailable } from "@werken/test-support";
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import pg from 'pg';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { skipUnlessAvailable } from '@werken/test-support';
 
 const run = promisify(execFile);
 const EMULATOR = process.env.PUBSUB_EMULATOR_HOST;
 const DATABASE_URL = process.env.DATABASE_URL;
-const CONSUMER = fileURLToPath(new URL("../../dist/main.worker.js", import.meta.url));
-const PUBLISHER = fileURLToPath(new URL("../../../publisher/dist/main.js", import.meta.url));
-const PROVISION = fileURLToPath(new URL("../../scripts/provision.mjs", import.meta.url));
+const CONSUMER = fileURLToPath(new URL('../../dist/main.worker.js', import.meta.url));
+const PUBLISHER = fileURLToPath(new URL('../../../publisher/dist/main.js', import.meta.url));
+const PROVISION = fileURLToPath(new URL('../../scripts/provision.mjs', import.meta.url));
 
 /**
  * The advanced example's whole point is that its features are real: a schema-attached topic, a
@@ -1239,34 +1287,34 @@ const PROVISION = fileURLToPath(new URL("../../scripts/provision.mjs", import.me
  * so this is the only place it is covered.
  */
 describe.skipIf(
-  skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR) ||
-    skipUnlessAvailable("DATABASE_URL", DATABASE_URL) ||
-    skipUnlessAvailable("a built advanced-consumer (run `pnpm run build`)", existsSync(CONSUMER)) ||
-    skipUnlessAvailable("a built publisher (run `pnpm run build`)", existsSync(PUBLISHER)),
-)("advanced consumer projects published events", () => {
-  const env = { ...process.env, GCP_PROJECT_ID: process.env.PUBSUB_PROJECT_ID ?? "werken-dev" };
+  skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR) ||
+    skipUnlessAvailable('DATABASE_URL', DATABASE_URL) ||
+    skipUnlessAvailable('a built advanced-consumer (run `pnpm run build`)', existsSync(CONSUMER)) ||
+    skipUnlessAvailable('a built publisher (run `pnpm run build`)', existsSync(PUBLISHER)),
+)('advanced consumer projects published events', () => {
+  const env = { ...process.env, GCP_PROJECT_ID: process.env.PUBSUB_PROJECT_ID ?? 'werken-dev' };
   const pool = new pg.Pool({ connectionString: DATABASE_URL });
 
   beforeAll(async () => {
     await run(process.execPath, [PROVISION], { env });
-    await pool.query("DELETE FROM shipment_projection");
-    await pool.query("DELETE FROM werken_processed_events");
+    await pool.query('DELETE FROM shipment_projection');
+    await pool.query('DELETE FROM werken_processed_events');
   }, 60_000);
 
   afterAll(async () => {
     await pool.end();
   });
 
-  test("decodes Avro, projects rows, and suppresses a redelivery", async () => {
-    const { spawn } = await import("node:child_process");
+  test('decodes Avro, projects rows, and suppresses a redelivery', async () => {
+    const { spawn } = await import('node:child_process');
     const worker = spawn(process.execPath, [CONSUMER], {
       env: {
         ...env,
-        PUBSUB_SUBSCRIPTION: "shipment-projection",
-        PUBSUB_DEAD_LETTER_TOPIC: "shipment-events-dead-letters",
+        PUBSUB_SUBSCRIPTION: 'shipment-projection',
+        PUBSUB_DEAD_LETTER_TOPIC: 'shipment-events-dead-letters',
         DATABASE_URL,
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
 
     try {
@@ -1275,20 +1323,24 @@ describe.skipIf(
       const deadline = Date.now() + 60_000;
       let rows: Array<{ shipment_id: string; status: string }> = [];
       while (Date.now() < deadline) {
-        rows = (await pool.query("SELECT shipment_id, status FROM shipment_projection ORDER BY shipment_id")).rows;
+        rows = (
+          await pool.query(
+            'SELECT shipment_id, status FROM shipment_projection ORDER BY shipment_id',
+          )
+        ).rows;
         if (rows.length >= 2) break;
         await new Promise((r) => setTimeout(r, 250));
       }
 
-      expect(rows.map((r) => r.shipment_id)).toEqual(["s-1", "s-2"]);
+      expect(rows.map((r) => r.shipment_id)).toEqual(['s-1', 's-2']);
       // s-1 was published ready then cancelled, and ordering keeps them in that order.
-      expect(rows.find((r) => r.shipment_id === "s-1")?.status).toBe("cancelled");
+      expect(rows.find((r) => r.shipment_id === 's-1')?.status).toBe('cancelled');
 
       // The dedup markers prove the SQL store was actually written, not bypassed.
-      const markers = await pool.query("SELECT count(*)::int AS n FROM werken_processed_events");
+      const markers = await pool.query('SELECT count(*)::int AS n FROM werken_processed_events');
       expect(markers.rows[0].n).toBe(3);
     } finally {
-      worker.kill("SIGTERM");
+      worker.kill('SIGTERM');
     }
   }, 120_000);
 });

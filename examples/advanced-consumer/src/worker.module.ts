@@ -1,10 +1,10 @@
-import { Module } from "@nestjs/common";
-import type { DynamicModule } from "@nestjs/common";
-import type { Pool } from "pg";
-import { ShipmentEventsConsumer } from "./adapters/inbound/shipment-events.consumer.js";
-import { ShipmentProjection } from "./domain/ports.js";
-import { PG_POOL, PgShipmentProjection } from "./adapters/outbound/pg-projection.js";
-import { createPgPool } from "./adapters/outbound/pg-pool.js";
+import { Module } from '@nestjs/common';
+import type { DynamicModule } from '@nestjs/common';
+import type { Pool } from 'pg';
+import { ShipmentEventsConsumer } from './adapters/inbound/shipment-events.consumer.js';
+import { ShipmentProjection } from './domain/ports.js';
+import { PG_POOL, PgShipmentProjection } from './adapters/outbound/pg-projection.js';
+import { createPgPool } from './adapters/outbound/pg-pool.js';
 
 @Module({
   controllers: [ShipmentEventsConsumer],
@@ -44,7 +44,7 @@ export class WorkerModule {
  */
 export function requireEnv(name: string, hint: string): string {
   const value = process.env[name];
-  if (value === undefined || value === "") {
+  if (value === undefined || value === '') {
     throw new Error(`werken example: ${name} is not set. ${hint}`);
   }
   return value;
@@ -52,8 +52,8 @@ export function requireEnv(name: string, hint: string): string {
 
 export function requireDatabaseUrl(): string {
   return requireEnv(
-    "DATABASE_URL",
-    "Start Postgres with `docker compose up -d` and use " +
-      "postgresql://postgres:postgres@localhost:55432/werken_test",
+    'DATABASE_URL',
+    'Start Postgres with `docker compose up -d` and use ' +
+      'postgresql://postgres:postgres@localhost:55432/werken_test',
   );
 }

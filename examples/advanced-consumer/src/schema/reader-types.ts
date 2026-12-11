@@ -1,13 +1,16 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import avro from "avsc";
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import avro from 'avsc';
 
 /**
  * The READER schema — the shape this consumer was compiled against. Never the writer schema from
  * the registry: resolution is what lets a producer add a field without breaking us, and reading
  * with the writer's own type would silently adopt whatever it changed.
  */
-const DEFINITION = readFileSync(fileURLToPath(new URL("../../schema/shipment-events.avsc", import.meta.url)), "utf8");
+const DEFINITION = readFileSync(
+  fileURLToPath(new URL('../../schema/shipment-events.avsc', import.meta.url)),
+  'utf8',
+);
 
 const SHIPMENT_EVENT = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema);
 

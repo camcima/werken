@@ -1,4 +1,4 @@
-import type { SchemaMessageMeta } from "./avro-codec.js";
+import type { SchemaMessageMeta } from './avro-codec.js';
 
 /**
  * Attribute names Pub/Sub sets on a schema-encoded message. Confirmed empirically against the
@@ -10,12 +10,14 @@ import type { SchemaMessageMeta } from "./avro-codec.js";
  * single place that knows the names, so if the SDK ever changes them, only this file moves.
  */
 export const SCHEMA_ATTRIBUTES = {
-  name: "googclient_schemaname",
-  revision: "googclient_schemarevisionid",
-  encoding: "googclient_schemaencoding",
+  name: 'googclient_schemaname',
+  revision: 'googclient_schemarevisionid',
+  encoding: 'googclient_schemaencoding',
 } as const;
 
-export function schemaMetaFromAttributes(attributes: Readonly<Record<string, string>>): SchemaMessageMeta {
+export function schemaMetaFromAttributes(
+  attributes: Readonly<Record<string, string>>,
+): SchemaMessageMeta {
   return {
     name: attributes[SCHEMA_ATTRIBUTES.name],
     revision: attributes[SCHEMA_ATTRIBUTES.revision],

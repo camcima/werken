@@ -30,17 +30,17 @@ directly, and tags matching `v*` can be created only by admins ("Protect release
 The workflows, hooks and `.release-it.json` call these package scripts, so every repo
 defines all of them:
 
-| Script          | Command                                                   | Used by                               |
-| --------------- | --------------------------------------------------------- | ------------------------------------- |
+| Script          | Command                                                                                            | Used by                               |
+| --------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | `lint`          | `typecheck`, `oxlint --deny-warnings`, then the `lint:no-deep-imports` and `lint:neutrality` gates | CI, `release-it` `before:init`        |
-| `format:check`  | `oxfmt --check`                                           | CI                                    |
-| `test`          | `vitest run`                                              | CI, `release-it` `before:init`        |
-| `test:coverage` | `vitest run --coverage` plus the JUnit reporter           | CI (Node 22 leg, uploaded to Codecov) |
-| `build`         | `sh scripts/build.sh` (dual ESM + CJS)                    | CI, `release.yml`, `after:bump`       |
-| `verify:pack`   | `node scripts/verify-pack.mjs --with @nestjs/testing@^11` | CI, `after:bump`                      |
-| `release`       | `release-it`                                              | Prepare the release commit (phase 1)  |
-| `release:tag`   | `node scripts/release-guard.mjs tag`                      | Tag and push from `main` (phase 2)    |
-| `prepare`       | `lefthook install`                                        | `pnpm install` (git hooks)            |
+| `format:check`  | `oxfmt --check`                                                                                    | CI                                    |
+| `test`          | `vitest run`                                                                                       | CI, `release-it` `before:init`        |
+| `test:coverage` | `vitest run --coverage` plus the JUnit reporter                                                    | CI (Node 22 leg, uploaded to Codecov) |
+| `build`         | `sh scripts/build.sh` (dual ESM + CJS)                                                             | CI, `release.yml`, `after:bump`       |
+| `verify:pack`   | `node scripts/verify-pack.mjs --with @nestjs/testing@^11`                                          | CI, `after:bump`                      |
+| `release`       | `release-it`                                                                                       | Prepare the release commit (phase 1)  |
+| `release:tag`   | `node scripts/release-guard.mjs tag`                                                               | Tag and push from `main` (phase 2)    |
+| `prepare`       | `lefthook install`                                                                                 | `pnpm install` (git hooks)            |
 
 Required devDependencies: `release-it`, `@release-it/conventional-changelog`, `publint`,
 `@arethetypeswrong/cli` (`verify-pack.mjs` runs `publint` and `attw`), `lefthook`,

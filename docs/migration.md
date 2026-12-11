@@ -33,7 +33,7 @@ const app = await NestFactory.createMicroservice(WorkerModule, {
     projectId: process.env.GCP_PROJECT_ID!,
     subscription: process.env.PUBSUB_SUBSCRIPTION!,
     deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
-    idempotency: { consumer: "your-service-name" },
+    idempotency: { consumer: 'your-service-name' },
   }),
   bufferLogs: true,
 });
@@ -125,7 +125,7 @@ const harness = await createWerkenTestHarness({
   overrides: [{ provide: OrderLookup, useValue: fakeOrders }],
 });
 
-await harness.emit("com.example.order.placed.v1", payload, { subject: "order-1" });
+await harness.emit('com.example.order.placed.v1', payload, { subject: 'order-1' });
 
 expect(harness.acked).toHaveLength(1);
 expect(harness.deadLettered).toHaveLength(0);

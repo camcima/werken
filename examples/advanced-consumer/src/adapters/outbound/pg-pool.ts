@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+import { Pool } from 'pg';
 
 /**
  * The one place the example builds a `pg` Pool, so no construction site can forget the listener.
@@ -16,8 +16,11 @@ import { Pool } from "pg";
  */
 export function createPgPool(connectionString: string): Pool {
   const pool = new Pool({ connectionString });
-  pool.on("error", (error) => {
-    console.error("werken example: an idle Postgres client failed; the pool will replace it.", error);
+  pool.on('error', (error) => {
+    console.error(
+      'werken example: an idle Postgres client failed; the pool will replace it.',
+      error,
+    );
   });
   return pool;
 }

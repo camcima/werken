@@ -4,25 +4,28 @@
   "description": "CloudEvents 1.0 envelope types, validation, and Pub/Sub attribute binding. Zero runtime dependencies.",
   "keywords": [
     "cloudevents",
-    "pubsub",
     "events",
+    "pubsub",
     "typescript"
   ],
-  "author": "Carlos Cima",
-  "license": "MIT",
-  "engines": {
-    "node": ">=22"
-  },
   "homepage": "https://github.com/camcima/werken#readme",
+  "bugs": {
+    "url": "https://github.com/camcima/werken/issues"
+  },
+  "license": "MIT",
+  "author": "Carlos Cima",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/camcima/werken.git",
     "directory": "packages/cloudevents"
   },
-  "bugs": {
-    "url": "https://github.com/camcima/werken/issues"
-  },
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo",
+    "!dist/**/*.map"
+  ],
   "type": "module",
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
@@ -38,16 +41,13 @@
     },
     "./package.json": "./package.json"
   },
-  "sideEffects": false,
-  "files": [
-    "dist",
-    "!dist/**/*.tsbuildinfo",
-    "!dist/**/*.map"
-  ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
     "build": "tsc --build && tsc --build tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', '{\\\"type\\\":\\\"commonjs\\\"}\\\\n')\""
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

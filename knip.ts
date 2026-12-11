@@ -1,4 +1,4 @@
-import type { KnipConfig } from "knip";
+import type { KnipConfig } from 'knip';
 
 /**
  * Dead-code detection: unused files, exports and dependencies.
@@ -11,24 +11,24 @@ import type { KnipConfig } from "knip";
  */
 const config: KnipConfig = {
   workspaces: {
-    ".": {
-      entry: ["tests/support/requires.ts", "tests/support/pubsub-fixtures.ts"],
-      project: ["*.ts", "tests/**/*.ts"],
+    '.': {
+      entry: ['tests/support/requires.ts', 'tests/support/pubsub-fixtures.ts'],
+      project: ['*.ts', 'tests/**/*.ts'],
     },
 
-    "packages/cloudevents": {
-      project: ["src/**/*.ts", "tests/**/*.ts"],
+    'packages/cloudevents': {
+      project: ['src/**/*.ts', 'tests/**/*.ts'],
     },
 
-    "packages/nestjs-google-pubsub": {
+    'packages/nestjs-google-pubsub': {
       entry: [
         // Spawned as child processes by the integration suite rather than imported, so nothing in
         // the module graph points at them and Knip would otherwise call them unused files.
-        "tests/integration/dist-smoke-worker.mjs",
-        "tests/integration/dist-smoke-worker.cjs",
-        "tests/integration/sigterm-worker.mjs",
+        'tests/integration/dist-smoke-worker.mjs',
+        'tests/integration/dist-smoke-worker.cjs',
+        'tests/integration/sigterm-worker.mjs',
       ],
-      project: ["src/**/*.ts", "tests/**/*.ts"],
+      project: ['src/**/*.ts', 'tests/**/*.ts'],
       /**
        * `src/internal.ts` is deliberately absent from the package's `exports` map, so Node cannot
        * resolve it from an installed copy — only this repo's tests reach it, through a vitest
@@ -42,12 +42,12 @@ const config: KnipConfig = {
        * about.
        */
       paths: {
-        "@werken/nestjs-google-pubsub/internal": ["src/internal.ts"],
+        '@werken/nestjs-google-pubsub/internal': ['src/internal.ts'],
         // Shared skip and fixture helpers, aliased the same way in vitest.shared.ts. Without this
         // Knip sees an import it cannot resolve to any installed package and reports it as an
         // unlisted dependency.
-        "@werken/test-support": ["../../tests/support/requires.ts"],
-        "@werken/test-support/pubsub": ["../../tests/support/pubsub-fixtures.ts"],
+        '@werken/test-support': ['../../tests/support/requires.ts'],
+        '@werken/test-support/pubsub': ['../../tests/support/pubsub-fixtures.ts'],
       },
       /**
        * Optional on purpose. It is loaded lazily through `optionalRequire`, and every telemetry
@@ -55,40 +55,40 @@ const config: KnipConfig = {
        * not have to install it. Knip reports a referenced optional peer as an issue by default,
        * which here describes the design rather than a defect.
        */
-      ignoreDependencies: ["@opentelemetry/api"],
+      ignoreDependencies: ['@opentelemetry/api'],
     },
 
-    "examples/minimal-consumer": {
-      entry: ["src/main.worker.ts"],
-      project: ["src/**/*.ts", "tests/**/*.ts"],
+    'examples/minimal-consumer': {
+      entry: ['src/main.worker.ts'],
+      project: ['src/**/*.ts', 'tests/**/*.ts'],
       // Shared skip and fixture helpers, aliased the same way in vitest.shared.ts. Without this
       // Knip sees an import it cannot resolve to any installed package and reports it as an
       // unlisted dependency.
       paths: {
-        "@werken/test-support": ["../../tests/support/requires.ts"],
-        "@werken/test-support/pubsub": ["../../tests/support/pubsub-fixtures.ts"],
+        '@werken/test-support': ['../../tests/support/requires.ts'],
+        '@werken/test-support/pubsub': ['../../tests/support/pubsub-fixtures.ts'],
       },
     },
 
-    "examples/advanced-consumer": {
+    'examples/advanced-consumer': {
       // Spawned by the integration test rather than imported.
-      entry: ["src/main.worker.ts", "scripts/provision.mjs"],
+      entry: ['src/main.worker.ts', 'scripts/provision.mjs'],
       // scripts/**/*.mjs is here, not just in entry, because provision.mjs is also referenced by
       // package.json's `provision` script and by the integration test — not imported from
       // anywhere in the module graph — so Knip needs it in-project to resolve it at all.
-      project: ["src/**/*.ts", "tests/**/*.ts", "scripts/**/*.mjs"],
+      project: ['src/**/*.ts', 'tests/**/*.ts', 'scripts/**/*.mjs'],
       // Shared skip and fixture helpers, aliased the same way in vitest.shared.ts. Without this
       // Knip sees an import it cannot resolve to any installed package and reports it as an
       // unlisted dependency.
       paths: {
-        "@werken/test-support": ["../../tests/support/requires.ts"],
-        "@werken/test-support/pubsub": ["../../tests/support/pubsub-fixtures.ts"],
+        '@werken/test-support': ['../../tests/support/requires.ts'],
+        '@werken/test-support/pubsub': ['../../tests/support/pubsub-fixtures.ts'],
       },
     },
 
-    "examples/publisher": {
-      entry: ["src/main.ts"],
-      project: ["src/**/*.ts", "tests/**/*.ts"],
+    'examples/publisher': {
+      entry: ['src/main.ts'],
+      project: ['src/**/*.ts', 'tests/**/*.ts'],
     },
   },
 
@@ -100,18 +100,18 @@ const config: KnipConfig = {
   ignoreDependencies: [
     // Run by scripts/verify-pack.mjs, which resolves them as commands on PATH (not imported), so
     // Knip cannot see the use.
-    "@arethetypeswrong/cli",
-    "publint",
-    "@google-cloud/pubsub",
-    "@nestjs/common",
-    "@nestjs/core",
-    "@nestjs/microservices",
-    "@nestjs/testing",
-    "rxjs",
+    '@arethetypeswrong/cli',
+    'publint',
+    '@google-cloud/pubsub',
+    '@nestjs/common',
+    '@nestjs/core',
+    '@nestjs/microservices',
+    '@nestjs/testing',
+    'rxjs',
   ],
 
   // Optional by design: the pre-commit hook runs it only `if command -v gitleaks`.
-  ignoreBinaries: ["gitleaks"],
+  ignoreBinaries: ['gitleaks'],
 };
 
 export default config;

@@ -1,14 +1,14 @@
-import "reflect-metadata";
-import { Controller, Injectable, Module } from "@nestjs/common";
-import { EventPattern, Payload } from "@nestjs/microservices";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { createEventPublisher } from "@werken/nestjs-google-pubsub";
-import { createWerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
-import type { PubSubClientLike } from "@werken/nestjs-google-pubsub";
-import type { WerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
+import 'reflect-metadata';
+import { Controller, Injectable, Module } from '@nestjs/common';
+import { EventPattern, Payload } from '@nestjs/microservices';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createEventPublisher } from '@werken/nestjs-google-pubsub';
+import { createWerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
+import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
+import type { WerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
 
-const TYPE = "com.example.order.placed.v1";
-const SOURCE = "https://example.test/orders";
+const TYPE = 'com.example.order.placed.v1';
+const SOURCE = 'https://example.test/orders';
 
 @Injectable()
 class OrderProjection {
@@ -55,7 +55,7 @@ function capturingPublisher() {
     publisher: createEventPublisher({
       source: SOURCE,
       client,
-      topicResolver: (type: string) => type.replaceAll(".", "-"),
+      topicResolver: (type: string) => type.replaceAll('.', '-'),
     }),
   };
 }
@@ -71,44 +71,44 @@ afterEach(async () => {
  * fresh one, the consumer's idempotency store has nothing to match and one state change becomes two
  * events, with no error anywhere. This is that failure, end to end.
  */
-describe("republishing an outbox row", () => {
-  test("keeps the same ce-id and reaches the handler exactly once", async () => {
+describe('republishing an outbox row', () => {
+  test('keeps the same ce-id and reaches the handler exactly once', async () => {
     const { publisher, sent } = capturingPublisher();
     // The relay reads this off the outbox row; it was generated in the ingest transaction.
     const request = {
       type: TYPE,
-      data: { orderId: "abc" },
-      subject: "abc",
-      id: "01927f9a-0000-7000-8000-00000000abcd",
+      data: { orderId: 'abc' },
+      subject: 'abc',
+      id: '01927f9a-0000-7000-8000-00000000abcd',
     };
 
     await publisher.publish(request);
     await publisher.publish(request); // the relay crashed before marking the row, so it goes again
 
     expect(sent).toHaveLength(2);
-    expect(sent[0].attributes["ce-id"]).toBe("01927f9a-0000-7000-8000-00000000abcd");
-    expect(sent[1].attributes["ce-id"]).toBe(sent[0].attributes["ce-id"]);
+    expect(sent[0].attributes['ce-id']).toBe('01927f9a-0000-7000-8000-00000000abcd');
+    expect(sent[1].attributes['ce-id']).toBe(sent[0].attributes['ce-id']);
 
     harness = await createWerkenTestHarness({ module: WorkerModule });
     for (const message of sent) {
       await harness.emitRaw(message.attributes, message.data);
     }
 
-    expect(harness.get<OrderProjection>(OrderProjection).applied).toEqual([{ orderId: "abc" }]);
+    expect(harness.get<OrderProjection>(OrderProjection).applied).toEqual([{ orderId: 'abc' }]);
     expect(harness.acked).toHaveLength(2);
     expect(harness.nacked).toHaveLength(0);
   });
 
   // The control: without a stable id this is what the relay produced before, and it is why the bug
   // was invisible — two distinct events, both acked, no error raised anywhere.
-  test("without a supplied id the republish is a second event the store cannot suppress", async () => {
+  test('without a supplied id the republish is a second event the store cannot suppress', async () => {
     const { publisher, sent } = capturingPublisher();
-    const request = { type: TYPE, data: { orderId: "abc" }, subject: "abc" };
+    const request = { type: TYPE, data: { orderId: 'abc' }, subject: 'abc' };
 
     await publisher.publish(request);
     await publisher.publish(request);
 
-    expect(sent[0].attributes["ce-id"]).not.toBe(sent[1].attributes["ce-id"]);
+    expect(sent[0].attributes['ce-id']).not.toBe(sent[1].attributes['ce-id']);
 
     harness = await createWerkenTestHarness({ module: WorkerModule });
     for (const message of sent) {

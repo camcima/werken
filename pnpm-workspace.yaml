@@ -1,6 +1,6 @@
 packages:
-  - "packages/*"
-  - "examples/*"
+  - 'packages/*'
+  - 'examples/*'
 
 # Standard supply-chain settings shared by the camcima libraries; the drift
 # check compares the three settings below.
@@ -32,7 +32,7 @@ allowBuilds:
   # Not installed by a normal build. The nest-next canary adds the Nest 12 prereleases, which carry
   # a build script; without an entry here that job dies at install and the early warning it exists
   # to give never runs.
-  "@nestjs/core": true
+  '@nestjs/core': true
 
 # Overrides are scoped (`parent>child` or `pkg@major`), commented with the
 # advisory or reason, and dated.
@@ -46,7 +46,7 @@ overrides:
   fast-uri: ^3.1.6 # added 2026-08-02, raised 2026-09-27
   js-yaml: ^4.3.2 # added 2026-08-02, raised 2026-09-27
   typescript: ^5.9.3 # added 2026-08-02; keeps every workspace on one TypeScript 5 copy
-  undici: ">=8.5.0" # added 2026-08-02
+  undici: '>=8.5.0' # added 2026-08-02
   # GHSA-ghv9-86vm-4v8m (CVSS 9.2), added 2026-12-03 (commit 8996bf4): command injection when
   # spawning batch files on Windows, fixed in 7.1.0. Reaches this tree through
   # @google-cloud/pubsub -> google-gax -> rimraf -> glob -> foreground-child. Both declare
@@ -62,6 +62,6 @@ overrides:
   # Transitive through @google-cloud/pubsub (a peer dependency here, so dev/test only; consumers
   # resolve their own). Pinned exactly (7.6.6 was published 2026-08-27) per parent so nothing else
   # is forced. Drop these when the lockfile naturally resolves protobufjs >= 7.6.6.
-  "@grpc/proto-loader>protobufjs": 7.6.6
-  "google-gax>protobufjs": 7.6.6
-  "proto3-json-serializer>protobufjs": 7.6.6
+  '@grpc/proto-loader>protobufjs': 7.6.6
+  'google-gax>protobufjs': 7.6.6
+  'proto3-json-serializer>protobufjs': 7.6.6

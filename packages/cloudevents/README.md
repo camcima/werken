@@ -19,7 +19,7 @@ CloudEvents in **binary content mode**: the envelope travels in Pub/Sub message 
 no data — only the metadata around it.
 
 ```ts
-import { parseEnvelope, toPubSubAttributes } from "@werken/cloudevents";
+import { parseEnvelope, toPubSubAttributes } from '@werken/cloudevents';
 
 // Inbound: attributes -> envelope. Throws EnvelopeValidationError if they do not form a valid one.
 const envelope = parseEnvelope(message.attributes);

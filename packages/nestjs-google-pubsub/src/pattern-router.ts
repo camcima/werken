@@ -1,21 +1,21 @@
-import type { EventHandler, ResolvedRoute } from "./pipeline.js";
+import type { EventHandler, ResolvedRoute } from './pipeline.js';
 
 export class InvalidPatternError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "InvalidPatternError";
+    this.name = 'InvalidPatternError';
   }
 }
 
 export class AmbiguousPatternError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "AmbiguousPatternError";
+    this.name = 'AmbiguousPatternError';
   }
 }
 
-const WILDCARD = "*";
-const SEPARATOR = ".";
+const WILDCARD = '*';
+const SEPARATOR = '.';
 
 const DEFAULT_MAX_CACHED_TYPES = 1024;
 
@@ -64,7 +64,7 @@ export class PatternRouter {
       if (seen.has(pattern)) {
         throw new AmbiguousPatternError(
           `werken: pattern ${JSON.stringify(pattern)} is registered more than once. ` +
-            "Exactly one handler runs per message, so the others would silently never execute.",
+            'Exactly one handler runs per message, so the others would silently never execute.',
         );
       }
       seen.add(pattern);
@@ -178,7 +178,7 @@ function assertEventHandler(pattern: string, handler: EventHandler): void {
   throw new InvalidPatternError(
     `werken: pattern ${JSON.stringify(pattern)} is registered with @MessagePattern. ` +
       "This transport delivers events and has no reply path, so the handler's return value would " +
-      "be discarded. Use @EventPattern instead.",
+      'be discarded. Use @EventPattern instead.',
   );
 }
 
@@ -192,7 +192,7 @@ function assertNotChained(pattern: string, handler: EventHandler): void {
 
   throw new AmbiguousPatternError(
     `werken: pattern ${JSON.stringify(pattern)} has more than one handler registered. ` +
-      "Exactly one handler runs per message, so the others would silently never execute. " +
-      "Remove the duplicate @EventPattern, or give each handler a distinct type.",
+      'Exactly one handler runs per message, so the others would silently never execute. ' +
+      'Remove the duplicate @EventPattern, or give each handler a distinct type.',
   );
 }

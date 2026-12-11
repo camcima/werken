@@ -1,6 +1,6 @@
-import { describe, expect, test, vi } from "vitest";
-import { createEventPublisher } from "@werken/nestjs-google-pubsub";
-import type { PubSubClientLike } from "@werken/nestjs-google-pubsub";
+import { describe, expect, test, vi } from 'vitest';
+import { createEventPublisher } from '@werken/nestjs-google-pubsub';
+import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
 
 /**
  * The branch the optional OpenTelemetry cache exists for: the package is not installed. It is a
@@ -13,30 +13,30 @@ import type { PubSubClientLike } from "@werken/nestjs-google-pubsub";
  * to remove.
  */
 const loads = vi.fn();
-vi.mock("../src/optional-require.cjs", () => ({
+vi.mock('../src/optional-require.cjs', () => ({
   optionalRequire: (name: string) => {
     loads(name);
     return undefined;
   },
 }));
 
-describe("optional OpenTelemetry loading, package absent", () => {
-  test("resolves the missing module once however many events are published", async () => {
+describe('optional OpenTelemetry loading, package absent', () => {
+  test('resolves the missing module once however many events are published', async () => {
     const publisher = createEventPublisher({
-      source: "https://example.test/service",
+      source: 'https://example.test/service',
       client: {
-        topic: () => ({ publishMessage: async () => "msg-1" }),
+        topic: () => ({ publishMessage: async () => 'msg-1' }),
         subscription: vi.fn(),
         close: async () => {},
       } as unknown as PubSubClientLike,
-      topicResolver: (type) => type.replaceAll(".", "-"),
+      topicResolver: (type) => type.replaceAll('.', '-'),
     });
 
     for (let i = 0; i < 25; i++) {
-      await publisher.publish({ type: "com.example.thing.happened.v1", data: { i } });
+      await publisher.publish({ type: 'com.example.thing.happened.v1', data: { i } });
     }
 
-    const otelLoads = loads.mock.calls.filter(([name]) => name === "@opentelemetry/api");
+    const otelLoads = loads.mock.calls.filter(([name]) => name === '@opentelemetry/api');
     expect(otelLoads).toHaveLength(1);
   });
 });

@@ -1,8 +1,8 @@
-import { uuidv7 } from "uuidv7";
-import { toPubSubAttributes } from "@werken/cloudevents";
-import { loadOtelApi } from "./otel.js";
-import type { PubSubClientLike, TopicLike } from "./options.js";
-import { applyResourcePrefix, assertResourcePrefixSafe } from "./resource-name.js";
+import { uuidv7 } from 'uuidv7';
+import { toPubSubAttributes } from '@werken/cloudevents';
+import { loadOtelApi } from './otel.js';
+import type { PubSubClientLike, TopicLike } from './options.js';
+import { applyResourcePrefix, assertResourcePrefixSafe } from './resource-name.js';
 
 export interface PublishRequest<T> {
   type: string;
@@ -100,7 +100,7 @@ export class PartialPublishError extends Error {
         `${published.length} were published and cannot be unsent — retry only the failures.`,
       { cause: failures[0]?.cause },
     );
-    this.name = "PartialPublishError";
+    this.name = 'PartialPublishError';
   }
 }
 
@@ -126,9 +126,9 @@ export class OrderingKeyBlockedError extends Error {
     super(
       `werken: not attempted: request ${blockedBy.index} (${blockedBy.type}) failed before anything ` +
         `was queued on ordering key ${JSON.stringify(orderingKey)}, so this request was held back to ` +
-        "preserve per-key order. Retry the failures in index order.",
+        'preserve per-key order. Retry the failures in index order.',
     );
-    this.name = "OrderingKeyBlockedError";
+    this.name = 'OrderingKeyBlockedError';
   }
 }
 
@@ -177,7 +177,11 @@ export interface EventPublisherOptions {
  * putting a framework detail on a contract consumed company-wide.
  */
 export function createEventPublisher(options: EventPublisherOptions): EventPublisher {
-  assertResourcePrefixSafe(options.resourcePrefix, options.allowUnsafeResourcePrefix === true, process.env.NODE_ENV);
+  assertResourcePrefixSafe(
+    options.resourcePrefix,
+    options.allowUnsafeResourcePrefix === true,
+    process.env.NODE_ENV,
+  );
 
   const now = options.now ?? (() => new Date());
 
@@ -198,7 +202,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
       // regardless, since it is the documented way to declare the intent and a client that starts
       // enforcing it must not find it missing. Do not read its absence as "the key is ignored" — it
       // is not, which is why a failed keyed publish must be resumed even with `ordering` off.
-      topic = options.client.topic(name, options.ordering === true ? { messageOrdering: true } : undefined);
+      topic = options.client.topic(
+        name,
+        options.ordering === true ? { messageOrdering: true } : undefined,
+      );
       topics.set(name, topic);
     }
     return topic;
@@ -207,11 +214,15 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
   // Separate from destinationFor because publishBatch needs it when destinationFor throws: the
   // topic is unknowable then, but the key is still what decides which later requests to hold back.
   function orderingKeyFor<T>(request: PublishRequest<T>): string | undefined {
-    const key = options.ordering === true ? (request.orderingKey ?? request.subject) : request.orderingKey;
-    return key === undefined || key === "" ? undefined : key;
+    const key =
+      options.ordering === true ? (request.orderingKey ?? request.subject) : request.orderingKey;
+    return key === undefined || key === '' ? undefined : key;
   }
 
-  function destinationFor<T>(request: PublishRequest<T>, publishOptions?: PublishOptions): Destination {
+  function destinationFor<T>(
+    request: PublishRequest<T>,
+    publishOptions?: PublishOptions,
+  ): Destination {
     // Validated here rather than in prepareOne so it fails exactly where an unresolvable topic
     // does: before anything is queued, which is what gives publishBatch its hold on the ordering
     // key and puts the failure in PartialPublishError.failures instead of throwing out of the map.
@@ -222,10 +233,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     // cannot catch that. Anything but a non-blank string fails here, with this message, instead of
     // as a TypeError inside the SDK that, with ordering on, also blocks the whole ordering key.
     const resolved: unknown = publishOptions?.topic ?? options.topicResolver(request.type);
-    if (typeof resolved !== "string" || resolved.trim() === "") {
+    if (typeof resolved !== 'string' || resolved.trim() === '') {
       throw new Error(
         `werken: no topic resolved for event type ${JSON.stringify(request.type)}. ` +
-          "Add it to the topic resolver, or pass an explicit topic.",
+          'Add it to the topic resolver, or pass an explicit topic.',
       );
     }
     return {
@@ -251,7 +262,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     }
   }
 
-  function resumeFailed(attempted: ReadonlyArray<Destination | undefined>, failures: readonly PublishFailure[]): void {
+  function resumeFailed(
+    attempted: ReadonlyArray<Destination | undefined>,
+    failures: readonly PublishFailure[],
+  ): void {
     // JSON rather than a delimiter, for the same reason `idempotencyKeyToString` uses it: a topic
     // name and an ordering key are both caller-controlled, so any separator either could contain
     // would flatten two distinct destinations to one string and skip a resume that was needed.
@@ -293,9 +307,9 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     // Rejected rather than defaulted. A silent fallback to uuidv7() would hand a fresh id to a
     // caller who believes they pinned a stable one — worse off than a caller who never tried, and
     // invisible until two events show up downstream for one state change.
-    if (request.id !== undefined && request.id.trim() === "") {
+    if (request.id !== undefined && request.id.trim() === '') {
       throw new Error(
-        "werken: PublishRequest.id was supplied but is empty. Omit it to generate one, or pass a non-empty id.",
+        'werken: PublishRequest.id was supplied but is empty. Omit it to generate one, or pass a non-empty id.',
       );
     }
 
@@ -308,7 +322,7 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     );
 
     const attributes = toPubSubAttributes({
-      specversion: "1.0",
+      specversion: '1.0',
       id: request.id ?? uuidv7(),
       source: request.source ?? options.source,
       type: request.type,
@@ -333,7 +347,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
    * fold it into the returned promise, indistinguishable from a broker-side failure that the SDK
    * answers by suspending the key.
    */
-  function sendPrepared(prepared: PreparedPublish, recordAttempt: (destination: Destination) => void): Promise<string> {
+  function sendPrepared(
+    prepared: PreparedPublish,
+    recordAttempt: (destination: Destination) => void,
+  ): Promise<string> {
     const { destination } = prepared;
     // Recorded with the Topic in hand and nothing left between here and the publish: from this
     // point on the SDK can have queued the message under the key, which is the only condition
@@ -356,7 +373,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     // callers recover from what was reached rather than from what can be recomputed afterwards.
     recordAttempt: (destination: Destination) => void,
   ): Promise<string> {
-    return sendPrepared(prepareOne(request, destinationFor(request, publishOptions)), recordAttempt);
+    return sendPrepared(
+      prepareOne(request, destinationFor(request, publishOptions)),
+      recordAttempt,
+    );
   }
 
   return {
@@ -429,7 +449,10 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
             // a second request on the pair is rejected by the blocked check above, so this write
             // is always the pair's first.
             if (orderingKey !== undefined) {
-              blockedOnTopic.set(JSON.stringify([destination.topicName, orderingKey]), { index, type: request.type });
+              blockedOnTopic.set(JSON.stringify([destination.topicName, orderingKey]), {
+                index,
+                type: request.type,
+              });
             }
             return Promise.reject(error);
           }
@@ -437,7 +460,9 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
       );
 
       const failures = settled.flatMap<PublishFailure>((result, index) =>
-        result.status === "rejected" ? [{ index, type: requests[index].type, cause: result.reason }] : [],
+        result.status === 'rejected'
+          ? [{ index, type: requests[index].type, cause: result.reason }]
+          : [],
       );
       if (failures.length > 0) {
         // Resumed only now, with every publish settled. The whole batch is queued on a key before
@@ -446,7 +471,7 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
         resumeFailed(attempted, failures);
 
         const published = settled.flatMap<PublishSuccess>((result, index) =>
-          result.status === "fulfilled" ? [{ index, messageId: result.value }] : [],
+          result.status === 'fulfilled' ? [{ index, messageId: result.value }] : [],
         );
         throw new PartialPublishError(published, failures);
       }
@@ -465,17 +490,17 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
  * subscription — rather than at the publish that made it.
  */
 function assertPublishable<T>(request: PublishRequest<T>, configuredSource: string): void {
-  if (request.type.trim() === "") {
+  if (request.type.trim() === '') {
     throw new Error(
-      "werken: PublishRequest.type is empty. It is the routing key consumers match on, so an event " +
-        "without one can never be delivered to a handler.",
+      'werken: PublishRequest.type is empty. It is the routing key consumers match on, so an event ' +
+        'without one can never be delivered to a handler.',
     );
   }
 
   const source = request.source ?? configuredSource;
-  if (source.trim() === "") {
+  if (source.trim() === '') {
     throw new Error(
-      "werken: ce-source is empty. Set EventPublisherOptions.source, or pass PublishRequest.source — " +
+      'werken: ce-source is empty. Set EventPublisherOptions.source, or pass PublishRequest.source — ' +
         "it names the producing system and is half of every consumer's idempotency key.",
     );
   }
@@ -491,13 +516,13 @@ function currentTraceparent(): string | undefined {
   try {
     const carrier: Record<string, string> = {};
     api.propagation.inject(api.context.active(), carrier);
-    return carrier["traceparent"];
+    return carrier['traceparent'];
   } catch {
     return undefined;
   }
 }
 
-const DEFAULT_CONTENT_TYPE = "application/json";
+const DEFAULT_CONTENT_TYPE = 'application/json';
 
 /**
  * Deliberately shallow: `type/subtype` with optional parameters, enough to catch a mistake before

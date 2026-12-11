@@ -24,7 +24,7 @@ A handler is a controller method. Routing is on `ce-type`, not on the topic or s
 export class OrderConsumer {
   constructor(private readonly orders: OrderService) {}
 
-  @EventPattern("com.example.order.placed.v1")
+  @EventPattern('com.example.order.placed.v1')
   async onOrderPlaced(@Payload() data: OrderPlaced, @Ctx() ctx: CloudEventContext) {
     await this.orders.place(data, ctx.id);
   }
@@ -41,7 +41,7 @@ const app = await NestFactory.createMicroservice(WorkerModule, {
     projectId: process.env.GCP_PROJECT_ID!,
     subscription: process.env.PUBSUB_SUBSCRIPTION!,
     deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
-    idempotency: { consumer: "order-processing" },
+    idempotency: { consumer: 'order-processing' },
   }),
 });
 
@@ -63,7 +63,7 @@ emulator, credentials or network:
 
 ```ts
 const harness = await createWerkenTestHarness({ module: WorkerModule });
-await harness.emit("com.example.order.placed.v1", { orderId: "abc" });
+await harness.emit('com.example.order.placed.v1', { orderId: 'abc' });
 expect(harness.acked).toHaveLength(1);
 ```
 

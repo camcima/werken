@@ -1,6 +1,6 @@
-import type avro from "avsc";
-import type { IdempotencyStore, SqlIdempotencyStoreOptions } from "./idempotency.js";
-import type { RejectionPolicy, ValidationOptions } from "./pipeline.js";
+import type avro from 'avsc';
+import type { IdempotencyStore, SqlIdempotencyStoreOptions } from './idempotency.js';
+import type { RejectionPolicy, ValidationOptions } from './pipeline.js';
 
 /**
  * The subset of `@google-cloud/pubsub`'s `Subscription` this transport drives. Declared
@@ -56,7 +56,11 @@ export interface SchemaRegistryOptions {
 
 /** The subset of `@google-cloud/pubsub`'s `Topic` this library publishes through. */
 export interface TopicLike {
-  publishMessage(message: { data: Buffer; attributes: Record<string, string>; orderingKey?: string }): Promise<unknown>;
+  publishMessage(message: {
+    data: Buffer;
+    attributes: Record<string, string>;
+    orderingKey?: string;
+  }): Promise<unknown>;
   /**
    * Lifts the SDK's publish suspension on an ordering key, which a failed keyed publish leaves in
    * place for every later message on that key. Optional, so a client written against an earlier
@@ -173,7 +177,7 @@ export interface WerkenTransportOptions {
      * Postgres executor, resolved per message. Supplying this builds the built-in SQL store.
      * Mutually exclusive with `store`.
      */
-    executor?: SqlIdempotencyStoreOptions["executor"];
+    executor?: SqlIdempotencyStoreOptions['executor'];
     /** Table for the SQL store. Default `werken_processed_events`. */
     table?: string;
     /** A store of your own — for Redis, MongoDB, or anything not Postgres. */
@@ -259,17 +263,17 @@ export function toSubscriberOptions(options: WerkenTransportOptions): Subscriber
  */
 export function assertValidOptions(options: WerkenTransportOptions): void {
   const flow = options.flowControl;
-  positiveInteger("flowControl.maxOutstandingMessages", flow?.maxOutstandingMessages);
-  positiveInteger("flowControl.maxOutstandingBytes", flow?.maxOutstandingBytes);
-  positiveInteger("streaming.maxStreams", options.streaming?.maxStreams);
-  positive("ackDeadline.initialMs", options.ackDeadline?.initialMs);
-  positive("ackDeadline.maxExtensionMs", options.ackDeadline?.maxExtensionMs);
-  positive("shutdownDrainTimeoutMs", options.shutdownDrainTimeoutMs);
+  positiveInteger('flowControl.maxOutstandingMessages', flow?.maxOutstandingMessages);
+  positiveInteger('flowControl.maxOutstandingBytes', flow?.maxOutstandingBytes);
+  positiveInteger('streaming.maxStreams', options.streaming?.maxStreams);
+  positive('ackDeadline.initialMs', options.ackDeadline?.initialMs);
+  positive('ackDeadline.maxExtensionMs', options.ackDeadline?.maxExtensionMs);
+  positive('shutdownDrainTimeoutMs', options.shutdownDrainTimeoutMs);
   // An integer, not just positive: the SQL store binds it as `$4::bigint`, which rejects a
   // fraction — and a failed record is acked anyway, so the store would be silently disabled.
-  positiveInteger("idempotency.ttlMs", options.idempotency?.ttlMs);
-  positive("schemaRegistry.cacheTtlMs", options.schemaRegistry?.cacheTtlMs);
-  positiveInteger("schemaRegistry.maxCachedRevisions", options.schemaRegistry?.maxCachedRevisions);
+  positiveInteger('idempotency.ttlMs', options.idempotency?.ttlMs);
+  positive('schemaRegistry.cacheTtlMs', options.schemaRegistry?.cacheTtlMs);
+  positiveInteger('schemaRegistry.maxCachedRevisions', options.schemaRegistry?.maxCachedRevisions);
 
   // Both usually come from env vars, where a declared-but-empty variable arrives as "" rather than
   // undefined. A blank topic would build a publisher for a topic with no name, so every dead-letter
@@ -277,37 +281,39 @@ export function assertValidOptions(options: WerkenTransportOptions): void {
   // into a namespace any other service missing its name also lands in, and each would then ack
   // events only the other had processed.
   if (options.deadLetterTopic !== undefined) {
-    nonBlankString("deadLetterTopic", options.deadLetterTopic);
+    nonBlankString('deadLetterTopic', options.deadLetterTopic);
   }
   if (options.idempotency !== undefined) {
-    nonBlankString("idempotency.consumer", options.idempotency.consumer);
+    nonBlankString('idempotency.consumer', options.idempotency.consumer);
   }
 
   // Policies usually arrive from env vars or JSON, where the union type is not enforced, and the
   // pipeline treats anything that is not "ack" or "nack" as "dead-letter".
   const policies: Array<[string, RejectionPolicy | undefined]> = [
-    ["onUnhandledPattern", options.onUnhandledPattern],
-    ["validation.onInvalidEnvelope", options.validation?.onInvalidEnvelope],
-    ["validation.onDecodeFailure", options.validation?.onDecodeFailure],
-    ["validation.onSchemaUnavailable", options.validation?.onSchemaUnavailable],
+    ['onUnhandledPattern', options.onUnhandledPattern],
+    ['validation.onInvalidEnvelope', options.validation?.onInvalidEnvelope],
+    ['validation.onDecodeFailure', options.validation?.onDecodeFailure],
+    ['validation.onSchemaUnavailable', options.validation?.onSchemaUnavailable],
   ];
   for (const [path, policy] of policies) {
     if (policy === undefined) continue;
     if (!REJECTION_POLICIES.includes(policy)) {
-      throw new Error(`werken: ${path} must be one of ${REJECTION_POLICIES.join(", ")}, got ${JSON.stringify(policy)}`);
+      throw new Error(
+        `werken: ${path} must be one of ${REJECTION_POLICIES.join(', ')}, got ${JSON.stringify(policy)}`,
+      );
     }
     // Only an explicit choice is refused. The defaults nack without a topic by documented design;
     // asking for dead-letter by name and giving it nowhere to go can only ever nack forever.
-    if (policy === "dead-letter" && options.deadLetterTopic === undefined) {
+    if (policy === 'dead-letter' && options.deadLetterTopic === undefined) {
       throw new Error(`werken: ${path} is "dead-letter" but no deadLetterTopic is configured`);
     }
   }
 }
 
-const REJECTION_POLICIES: readonly RejectionPolicy[] = ["dead-letter", "nack", "ack"];
+const REJECTION_POLICIES: readonly RejectionPolicy[] = ['dead-letter', 'nack', 'ack'];
 
 function nonBlankString(path: string, value: unknown): void {
-  if (typeof value !== "string" || value.trim() === "") {
+  if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`werken: ${path} must be a non-blank string, got ${JSON.stringify(value)}`);
   }
 }

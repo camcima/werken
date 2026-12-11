@@ -13,13 +13,13 @@
  * deliberately, with documentation — rather than leaving the whole engine exposed by default.
  */
 
-export { MessagePipeline } from "./pipeline.js";
-export { PatternRouter } from "./pattern-router.js";
-export { SchemaRevisionCache } from "./schema/cache.js";
-export { AvroCodec, schemaRevisionKey } from "./schema/avro-codec.js";
-export { createTelemetry } from "./telemetry.js";
-export type { Telemetry } from "./telemetry.js";
-export { buildContext } from "./context.js";
-export { applyResourcePrefix, assertResourcePrefixSafe } from "./resource-name.js";
-export { eventLogFields, withEventFields } from "./logging.js";
-export { toSubscriberOptions } from "./options.js";
+export { MessagePipeline } from './pipeline.js';
+export { PatternRouter } from './pattern-router.js';
+export { SchemaRevisionCache } from './schema/cache.js';
+export { AvroCodec, schemaRevisionKey } from './schema/avro-codec.js';
+export { createTelemetry } from './telemetry.js';
+export type { Telemetry } from './telemetry.js';
+export { buildContext } from './context.js';
+export { applyResourcePrefix, assertResourcePrefixSafe } from './resource-name.js';
+export { eventLogFields, withEventFields } from './logging.js';
+export { toSubscriberOptions } from './options.js';

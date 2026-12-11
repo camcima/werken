@@ -48,7 +48,10 @@ export interface PubSubFixtureClient {
  * in the state the suite is about to assume, and that has to surface here rather than as a baffling
  * assertion failure several minutes later.
  */
-export async function resetPubSubFixtures(pubsub: PubSubFixtureClient, fixtures: PubSubFixtures): Promise<void> {
+export async function resetPubSubFixtures(
+  pubsub: PubSubFixtureClient,
+  fixtures: PubSubFixtures,
+): Promise<void> {
   await deleteFixtures(pubsub, fixtures, true);
 }
 
@@ -59,7 +62,10 @@ export async function resetPubSubFixtures(pubsub: PubSubFixtureClient, fixtures:
  * failing the suite over a cleanup race would report a cosmetic problem as a broken test, and
  * stopping at the first failure would strand the resources behind it.
  */
-export async function tidyPubSubFixtures(pubsub: PubSubFixtureClient, fixtures: PubSubFixtures): Promise<void> {
+export async function tidyPubSubFixtures(
+  pubsub: PubSubFixtureClient,
+  fixtures: PubSubFixtures,
+): Promise<void> {
   await deleteFixtures(pubsub, fixtures, false);
 }
 
@@ -67,7 +73,11 @@ export async function tidyPubSubFixtures(pubsub: PubSubFixtureClient, fixtures: 
  * Subscriptions first, then topics, then schemas: each depends on the one after it, and Pub/Sub
  * refuses to drop a schema that a live topic still references.
  */
-async function deleteFixtures(pubsub: PubSubFixtureClient, fixtures: PubSubFixtures, strict: boolean): Promise<void> {
+async function deleteFixtures(
+  pubsub: PubSubFixtureClient,
+  fixtures: PubSubFixtures,
+  strict: boolean,
+): Promise<void> {
   const deletions = [
     ...(fixtures.subscriptions ?? []).map((id) => () => pubsub.subscription(id).delete()),
     ...(fixtures.topics ?? []).map((id) => () => pubsub.topic(id).delete()),
@@ -84,5 +94,7 @@ async function deleteFixtures(pubsub: PubSubFixtureClient, fixtures: PubSubFixtu
 }
 
 function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: number }).code === NOT_FOUND;
+  return (
+    typeof error === 'object' && error !== null && (error as { code?: number }).code === NOT_FOUND
+  );
 }

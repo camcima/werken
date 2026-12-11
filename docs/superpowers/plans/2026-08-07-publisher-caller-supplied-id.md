@@ -60,7 +60,10 @@
     ```
   - Closure-scoped inside `createEventPublisher`, used by Tasks 2 and 3:
     ```ts
-    function destinationFor<T>(request: PublishRequest<T>, publishOptions?: PublishOptions): Destination;
+    function destinationFor<T>(
+      request: PublishRequest<T>,
+      publishOptions?: PublishOptions,
+    ): Destination;
     function resumeOrdering(destination: Destination): void;
     function resumeFailed<T>(
       requests: Array<PublishRequest<T>>,
@@ -88,10 +91,12 @@ function fakeClient() {
     topic: vi.fn((topic: string, topicOptions?: unknown) => {
       topicCalls.push(topic);
       return {
-        publishMessage: vi.fn(async (m: { data: Buffer; attributes: Record<string, string>; orderingKey?: string }) => {
-          published.push({ topic, topicOptions, ...m });
-          return `msg-${++nextId}`;
-        }),
+        publishMessage: vi.fn(
+          async (m: { data: Buffer; attributes: Record<string, string>; orderingKey?: string }) => {
+            published.push({ topic, topicOptions, ...m });
+            return `msg-${++nextId}`;
+          },
+        ),
         resumePublishing: vi.fn((orderingKey: string) => {
           resumed.push({ topic, orderingKey });
         }),
@@ -108,7 +113,7 @@ function publisherWith(overrides: Partial<Parameters<typeof createEventPublisher
   const publisher = createEventPublisher({
     source: SOURCE,
     client,
-    topicResolver: (type: string) => type.replaceAll(".", "-"),
+    topicResolver: (type: string) => type.replaceAll('.', '-'),
     ...overrides,
   });
   return { publisher, published, topicCalls, resumed };
@@ -149,52 +154,54 @@ Expected: PASS, all existing tests green. `resumed` and `failingClient` are unus
 Append a new `describe` block to `tests/publisher.test.ts`, after the existing `describe("ordering", ...)` block (which currently ends at line 208):
 
 ```ts
-describe("ordering-key recovery", () => {
-  const RESOLVED_TOPIC = "com-example-thing-happened-v1";
+describe('ordering-key recovery', () => {
+  const RESOLVED_TOPIC = 'com-example-thing-happened-v1';
 
   // The SDK suspends an ordering key the moment a keyed publish fails, and then rejects every later
   // message on that key. Without resuming, one failure silences the key for the publisher's whole
   // lifetime — permanent silence traded for a recoverable ordering hazard.
-  test("resumes the ordering key when a keyed publish fails, and still raises the original error", async () => {
+  test('resumes the ordering key when a keyed publish fails, and still raises the original error', async () => {
     const { resumed, client } = failingClient();
     const { publisher } = publisherWith({ client, ordering: true });
 
-    await expect(publisher.publish({ type: TYPE, data: {}, subject: "thing-42" })).rejects.toThrow("publish 1 failed");
+    await expect(publisher.publish({ type: TYPE, data: {}, subject: 'thing-42' })).rejects.toThrow(
+      'publish 1 failed',
+    );
 
-    expect(resumed).toEqual([{ topic: RESOLVED_TOPIC, orderingKey: "thing-42" }]);
+    expect(resumed).toEqual([{ topic: RESOLVED_TOPIC, orderingKey: 'thing-42' }]);
   });
 
-  test("does not resume when the request carried no ordering key", async () => {
+  test('does not resume when the request carried no ordering key', async () => {
     const { resumed, client } = failingClient();
     const { publisher } = publisherWith({ client, ordering: true });
 
-    await expect(publisher.publish({ type: TYPE, data: {} })).rejects.toThrow("publish 1 failed");
+    await expect(publisher.publish({ type: TYPE, data: {} })).rejects.toThrow('publish 1 failed');
 
     expect(resumed).toEqual([]);
   });
 
-  test("resumes each distinct key once per batch, not once per failure", async () => {
+  test('resumes each distinct key once per batch, not once per failure', async () => {
     const { resumed, client } = failingClient();
     const { publisher } = publisherWith({ client, ordering: true });
 
     await publisher
       .publishBatch([
-        { type: TYPE, data: {}, subject: "thing-42" },
-        { type: TYPE, data: {}, subject: "thing-42" },
-        { type: TYPE, data: {}, subject: "other" },
+        { type: TYPE, data: {}, subject: 'thing-42' },
+        { type: TYPE, data: {}, subject: 'thing-42' },
+        { type: TYPE, data: {}, subject: 'other' },
       ])
       .catch(() => {});
 
     expect(resumed).toEqual([
-      { topic: RESOLVED_TOPIC, orderingKey: "thing-42" },
-      { topic: RESOLVED_TOPIC, orderingKey: "other" },
+      { topic: RESOLVED_TOPIC, orderingKey: 'thing-42' },
+      { topic: RESOLVED_TOPIC, orderingKey: 'other' },
     ]);
   });
 
   // Resuming from the failing publish's own error path would lift the suspension while its
   // batch-mates are still in flight on that key, letting a later message in the same batch go out
   // ahead of the one that failed — the inversion `ordering` was turned on to prevent.
-  test("does not resume until every publish in the batch has settled", async () => {
+  test('does not resume until every publish in the batch has settled', async () => {
     const order: string[] = [];
     let release: (() => void) | undefined;
     const gate = new Promise<void>((r) => (release = r));
@@ -203,10 +210,10 @@ describe("ordering-key recovery", () => {
       topic: () => ({
         publishMessage: async () => {
           attempt++;
-          if (attempt === 1) throw new Error("first failed");
+          if (attempt === 1) throw new Error('first failed');
           await gate;
-          order.push("slow publish settled");
-          return "msg-2";
+          order.push('slow publish settled');
+          return 'msg-2';
         },
         resumePublishing: (orderingKey: string) => {
           order.push(`resumed ${orderingKey}`);
@@ -219,8 +226,8 @@ describe("ordering-key recovery", () => {
 
     const batch = publisher
       .publishBatch([
-        { type: TYPE, data: {}, subject: "k" },
-        { type: TYPE, data: {}, subject: "k" },
+        { type: TYPE, data: {}, subject: 'k' },
+        { type: TYPE, data: {}, subject: 'k' },
       ])
       .catch(() => {});
     await new Promise((r) => setImmediate(r));
@@ -230,16 +237,16 @@ describe("ordering-key recovery", () => {
 
     release!();
     await batch;
-    expect(order).toEqual(["slow publish settled", "resumed k"]);
+    expect(order).toEqual(['slow publish settled', 'resumed k']);
   });
 
   // resumePublishing is optional on TopicLike so an existing custom client still satisfies the type.
   // Reaching for it unconditionally would turn a publish failure into a TypeError and lose the cause.
-  test("survives a Topic that has no resumePublishing", async () => {
+  test('survives a Topic that has no resumePublishing', async () => {
     const client = {
       topic: () => ({
         publishMessage: async () => {
-          throw new Error("boom");
+          throw new Error('boom');
         },
       }),
       subscription: vi.fn(),
@@ -247,7 +254,9 @@ describe("ordering-key recovery", () => {
     } as unknown as PubSubClientLike;
     const { publisher } = publisherWith({ client, ordering: true });
 
-    await expect(publisher.publish({ type: TYPE, data: {}, subject: "thing-42" })).rejects.toThrow("boom");
+    await expect(publisher.publish({ type: TYPE, data: {}, subject: 'thing-42' })).rejects.toThrow(
+      'boom',
+    );
   });
 });
 ```
@@ -264,7 +273,11 @@ In `src/options.ts`, replace lines 48-51:
 ```ts
 /** The subset of `@google-cloud/pubsub`'s `Topic` this library publishes through. */
 export interface TopicLike {
-  publishMessage(message: { data: Buffer; attributes: Record<string, string>; orderingKey?: string }): Promise<unknown>;
+  publishMessage(message: {
+    data: Buffer;
+    attributes: Record<string, string>;
+    orderingKey?: string;
+  }): Promise<unknown>;
   /**
    * Lifts the SDK's publish suspension on an ordering key, which a failed keyed publish leaves in
    * place for every later message on that key. Optional, so a client written against an earlier
@@ -291,18 +304,22 @@ interface Destination {
 Then inside `createEventPublisher`, after `topicFor` (currently ending line 126), add:
 
 ```ts
-function destinationFor<T>(request: PublishRequest<T>, publishOptions?: PublishOptions): Destination {
+function destinationFor<T>(
+  request: PublishRequest<T>,
+  publishOptions?: PublishOptions,
+): Destination {
   const resolved = publishOptions?.topic ?? options.topicResolver(request.type);
-  if (resolved === undefined || resolved === "") {
+  if (resolved === undefined || resolved === '') {
     throw new Error(
       `werken: no topic resolved for event type ${JSON.stringify(request.type)}. ` +
-        "Add it to the topic resolver, or pass an explicit topic.",
+        'Add it to the topic resolver, or pass an explicit topic.',
     );
   }
-  const key = options.ordering === true ? (request.orderingKey ?? request.subject) : request.orderingKey;
+  const key =
+    options.ordering === true ? (request.orderingKey ?? request.subject) : request.orderingKey;
   return {
     topicName: applyResourcePrefix(resolved, options.resourcePrefix),
-    orderingKey: key === undefined || key === "" ? undefined : key,
+    orderingKey: key === undefined || key === '' ? undefined : key,
   };
 }
 
@@ -345,7 +362,7 @@ async function publishOne<T>(
   );
 
   const attributes = toPubSubAttributes({
-    specversion: "1.0",
+    specversion: '1.0',
     id: uuidv7(),
     source: request.source ?? options.source,
     type: request.type,
@@ -421,10 +438,14 @@ return {
     // Every publish is issued before any is awaited. Awaiting each in turn would flush a batch of
     // one — the SDK batches what is queued together — while the calls still happen in request
     // order, which is what preserves ordering per ordering key.
-    const settled = await Promise.allSettled(requests.map((request) => publishOne(request, publishOptions, false)));
+    const settled = await Promise.allSettled(
+      requests.map((request) => publishOne(request, publishOptions, false)),
+    );
 
     const failures = settled.flatMap<PublishFailure>((result, index) =>
-      result.status === "rejected" ? [{ index, type: requests[index].type, cause: result.reason }] : [],
+      result.status === 'rejected'
+        ? [{ index, type: requests[index].type, cause: result.reason }]
+        : [],
     );
     if (failures.length > 0) {
       // Resumed only now, with every publish settled. The whole batch is queued on a key before
@@ -433,7 +454,7 @@ return {
       resumeFailed(requests, failures, publishOptions);
 
       const published = settled.flatMap<PublishSuccess>((result, index) =>
-        result.status === "fulfilled" ? [{ index, messageId: result.value }] : [],
+        result.status === 'fulfilled' ? [{ index, messageId: result.value }] : [],
       );
       throw new PartialPublishError(published, failures);
     }
@@ -512,23 +533,25 @@ Add to `tests/publisher.test.ts`, inside the existing `describe("envelope constr
 // The outbox pattern mints the id inside the ingest transaction and stores it on the row, so a
 // relay that crashes between publishing and marking republishes under the same id and consumer
 // de-duplication collapses the two. Generated here instead, a republish is a second event.
-test("lets the caller supply the event id", async () => {
+test('lets the caller supply the event id', async () => {
   const { publisher, published } = publisherWith();
-  await publisher.publish({ type: TYPE, data: {}, id: "01927f9a-0000-7000-8000-000000000001" });
+  await publisher.publish({ type: TYPE, data: {}, id: '01927f9a-0000-7000-8000-000000000001' });
 
-  expect(published[0].attributes["ce-id"]).toBe("01927f9a-0000-7000-8000-000000000001");
+  expect(published[0].attributes['ce-id']).toBe('01927f9a-0000-7000-8000-000000000001');
 });
 
 // Falling back to uuidv7() would reinstate the exact duplicate this option exists to prevent, and
 // do it silently: toPubSubAttributes writes ce-id verbatim, so an empty one is not caught until
 // the consumer rejects the envelope as missing-attribute, blaming the wrong side of the wire.
 test.each([
-  ["empty", ""],
-  ["whitespace-only", "   "],
+  ['empty', ''],
+  ['whitespace-only', '   '],
 ])("rejects an %s id rather than generating one behind the caller's back", async (_label, id) => {
   const { publisher } = publisherWith();
 
-  await expect(publisher.publish({ type: TYPE, data: {}, id })).rejects.toThrow(/PublishRequest\.id/);
+  await expect(publisher.publish({ type: TYPE, data: {}, id })).rejects.toThrow(
+    /PublishRequest\.id/,
+  );
 });
 ```
 
@@ -562,9 +585,9 @@ In `publishOne`, add as the very first statement, before `destinationFor` is cal
 // Rejected rather than defaulted. A silent fallback to uuidv7() would hand a fresh id to a
 // caller who believes they pinned a stable one — worse off than a caller who never tried, and
 // invisible until two events show up downstream for one state change.
-if (request.id !== undefined && request.id.trim() === "") {
+if (request.id !== undefined && request.id.trim() === '') {
   throw new Error(
-    "werken: PublishRequest.id was supplied but is empty. Omit it to generate one, or pass a non-empty id.",
+    'werken: PublishRequest.id was supplied but is empty. Omit it to generate one, or pass a non-empty id.',
   );
 }
 ```
@@ -585,17 +608,17 @@ Expected: PASS, all of them. The pre-existing `generates a time-ordered v7 event
 Create `packages/nestjs-google-pubsub/tests/outbox-republish.test.ts`:
 
 ```ts
-import "reflect-metadata";
-import { Controller, Injectable, Module } from "@nestjs/common";
-import { EventPattern, Payload } from "@nestjs/microservices";
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { createEventPublisher } from "@werken/nestjs-google-pubsub";
-import { createWerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
-import type { PubSubClientLike } from "@werken/nestjs-google-pubsub";
-import type { WerkenTestHarness } from "@werken/nestjs-google-pubsub/testing";
+import 'reflect-metadata';
+import { Controller, Injectable, Module } from '@nestjs/common';
+import { EventPattern, Payload } from '@nestjs/microservices';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createEventPublisher } from '@werken/nestjs-google-pubsub';
+import { createWerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
+import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
+import type { WerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
 
-const TYPE = "com.example.order.placed.v1";
-const SOURCE = "https://example.test/orders";
+const TYPE = 'com.example.order.placed.v1';
+const SOURCE = 'https://example.test/orders';
 
 @Injectable()
 class OrderProjection {
@@ -642,7 +665,7 @@ function capturingPublisher() {
     publisher: createEventPublisher({
       source: SOURCE,
       client,
-      topicResolver: (type: string) => type.replaceAll(".", "-"),
+      topicResolver: (type: string) => type.replaceAll('.', '-'),
     }),
   };
 }
@@ -658,44 +681,44 @@ afterEach(async () => {
  * fresh one, the consumer's idempotency store has nothing to match and one state change becomes two
  * events, with no error anywhere. This is that failure, end to end.
  */
-describe("republishing an outbox row", () => {
-  test("keeps the same ce-id and reaches the handler exactly once", async () => {
+describe('republishing an outbox row', () => {
+  test('keeps the same ce-id and reaches the handler exactly once', async () => {
     const { publisher, sent } = capturingPublisher();
     // The relay reads this off the outbox row; it was generated in the ingest transaction.
     const request = {
       type: TYPE,
-      data: { orderId: "abc" },
-      subject: "abc",
-      id: "01927f9a-0000-7000-8000-00000000abcd",
+      data: { orderId: 'abc' },
+      subject: 'abc',
+      id: '01927f9a-0000-7000-8000-00000000abcd',
     };
 
     await publisher.publish(request);
     await publisher.publish(request); // the relay crashed before marking the row, so it goes again
 
     expect(sent).toHaveLength(2);
-    expect(sent[0].attributes["ce-id"]).toBe("01927f9a-0000-7000-8000-00000000abcd");
-    expect(sent[1].attributes["ce-id"]).toBe(sent[0].attributes["ce-id"]);
+    expect(sent[0].attributes['ce-id']).toBe('01927f9a-0000-7000-8000-00000000abcd');
+    expect(sent[1].attributes['ce-id']).toBe(sent[0].attributes['ce-id']);
 
     harness = await createWerkenTestHarness({ module: WorkerModule });
     for (const message of sent) {
       await harness.emitRaw(message.attributes, message.data);
     }
 
-    expect(harness.get<OrderProjection>(OrderProjection).applied).toEqual([{ orderId: "abc" }]);
+    expect(harness.get<OrderProjection>(OrderProjection).applied).toEqual([{ orderId: 'abc' }]);
     expect(harness.acked).toHaveLength(2);
     expect(harness.nacked).toHaveLength(0);
   });
 
   // The control: without a stable id this is what the relay produced before, and it is why the bug
   // was invisible — two distinct events, both acked, no error raised anywhere.
-  test("without a supplied id the republish is a second event the store cannot suppress", async () => {
+  test('without a supplied id the republish is a second event the store cannot suppress', async () => {
     const { publisher, sent } = capturingPublisher();
-    const request = { type: TYPE, data: { orderId: "abc" }, subject: "abc" };
+    const request = { type: TYPE, data: { orderId: 'abc' }, subject: 'abc' };
 
     await publisher.publish(request);
     await publisher.publish(request);
 
-    expect(sent[0].attributes["ce-id"]).not.toBe(sent[1].attributes["ce-id"]);
+    expect(sent[0].attributes['ce-id']).not.toBe(sent[1].attributes['ce-id']);
 
     harness = await createWerkenTestHarness({ module: WorkerModule });
     for (const message of sent) {
@@ -778,32 +801,32 @@ In `tests/publisher.test.ts`, replace the existing test at lines 102-111 — bot
 ```ts
 // ce-time is when it happened; ingestiontime is when the platform learned of it. Reasoning about
 // lateness needs both, so the publisher stamps the second one itself unless told otherwise.
-test("defaults ingestiontime to publish time", async () => {
-  const now = new Date("2026-08-03T10:00:00.000Z");
+test('defaults ingestiontime to publish time', async () => {
+  const now = new Date('2026-08-03T10:00:00.000Z');
   const { publisher, published } = publisherWith({ now: () => now });
 
-  await publisher.publish({ type: TYPE, data: {}, time: new Date("2026-08-01T09:00:00.000Z") });
+  await publisher.publish({ type: TYPE, data: {}, time: new Date('2026-08-01T09:00:00.000Z') });
 
-  expect(published[0].attributes["ce-ingestiontime"]).toBe("2026-08-03T10:00:00.000Z");
+  expect(published[0].attributes['ce-ingestiontime']).toBe('2026-08-03T10:00:00.000Z');
 });
 
 // A relay publishes what its ingest transaction committed earlier. Pinning ingestiontime to
 // publish time would fold the queueing delay away, leaving ingest lag and relay lag
 // indistinguishable in a per-stage lead-time SLI — and arbitrarily wrong when the relay backs up.
-test("lets the caller supply ingestiontime, for events published by a relay", async () => {
-  const now = new Date("2026-08-03T10:00:00.000Z");
+test('lets the caller supply ingestiontime, for events published by a relay', async () => {
+  const now = new Date('2026-08-03T10:00:00.000Z');
   const { publisher, published } = publisherWith({ now: () => now });
 
   await publisher.publish({
     type: TYPE,
     data: {},
-    time: new Date("2026-08-01T09:00:00.000Z"),
-    ingestiontime: new Date("2026-08-01T09:00:02.000Z"),
+    time: new Date('2026-08-01T09:00:00.000Z'),
+    ingestiontime: new Date('2026-08-01T09:00:02.000Z'),
   });
 
-  expect(published[0].attributes["ce-ingestiontime"]).toBe("2026-08-01T09:00:02.000Z");
+  expect(published[0].attributes['ce-ingestiontime']).toBe('2026-08-01T09:00:02.000Z');
   // The occurrence time is untouched — the two answer different questions.
-  expect(published[0].attributes["ce-time"]).toBe("2026-08-01T09:00:00.000Z");
+  expect(published[0].attributes['ce-time']).toBe('2026-08-01T09:00:00.000Z');
 });
 ```
 
@@ -947,13 +970,11 @@ republish is a second, distinct event that nothing suppresses.
 
 ```ts
 await sql.transaction(async (tx) => {
-  await tx.query("update orders set status = $2 where id = $1", [orderId, "placed"]);
-  await tx.query("insert into outbox (event_id, type, subject, payload, created_at) values ($1, $2, $3, $4, now())", [
-    uuidv7(),
-    "com.example.order.placed.v1",
-    orderId,
-    JSON.stringify({ orderId }),
-  ]);
+  await tx.query('update orders set status = $2 where id = $1', [orderId, 'placed']);
+  await tx.query(
+    'insert into outbox (event_id, type, subject, payload, created_at) values ($1, $2, $3, $4, now())',
+    [uuidv7(), 'com.example.order.placed.v1', orderId, JSON.stringify({ orderId })],
+  );
 });
 ```
 ````
@@ -993,7 +1014,9 @@ await sql.transaction(async (tx) => {
   }
 
   if (publishedRows.length > 0) {
-    await tx.query("update outbox set published_at = now() where id = any($1)", [publishedRows.map((row) => row.id)]);
+    await tx.query('update outbox set published_at = now() where id = any($1)', [
+      publishedRows.map((row) => row.id),
+    ]);
   }
 });
 ```

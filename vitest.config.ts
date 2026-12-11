@@ -1,5 +1,5 @@
-import { defineConfig } from "vitest/config";
-import { INTEGRATION_GLOB, shared } from "./vitest.shared.js";
+import { defineConfig } from 'vitest/config';
+import { INTEGRATION_GLOB, shared } from './vitest.shared.js';
 
 /**
  * The unit run. Integration tests are excluded rather than left to skip themselves: a run that
@@ -12,8 +12,8 @@ export default defineConfig({
   oxc: shared.oxc,
   test: {
     globals: true,
-    include: ["packages/*/tests/**/*.test.ts", "examples/*/tests/**/*.test.ts"],
-    exclude: ["**/node_modules/**", "**/dist/**", INTEGRATION_GLOB],
+    include: ['packages/*/tests/**/*.test.ts', 'examples/*/tests/**/*.test.ts'],
+    exclude: ['**/node_modules/**', '**/dist/**', INTEGRATION_GLOB],
     /**
      * Well above what any unit test needs, because the 5s default is not a budget for the test —
      * it is a budget for the test plus whatever it loads on the way.

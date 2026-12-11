@@ -1,8 +1,8 @@
-import { Controller } from "@nestjs/common";
-import { Ctx, EventPattern, Payload } from "@nestjs/microservices";
-import { TerminalEventError } from "@werken/nestjs-google-pubsub";
-import type { CloudEventContext } from "@werken/nestjs-google-pubsub";
-import { DispatchShipment, ShipmentLookup } from "../../domain/ports.js";
+import { Controller } from '@nestjs/common';
+import { Ctx, EventPattern, Payload } from '@nestjs/microservices';
+import { TerminalEventError } from '@werken/nestjs-google-pubsub';
+import type { CloudEventContext } from '@werken/nestjs-google-pubsub';
+import { DispatchShipment, ShipmentLookup } from '../../domain/ports.js';
 
 interface ShipmentReadyV1 {
   readonly shipmentId: string;
@@ -23,14 +23,16 @@ export class ShipmentEventsConsumer {
     private readonly shipments: ShipmentLookup,
   ) {}
 
-  @EventPattern("com.example.shipment.ready.v1")
+  @EventPattern('com.example.shipment.ready.v1')
   async onShipmentReady(@Payload() payload: unknown, @Ctx() ctx: CloudEventContext) {
     const data = requireShipmentReady(payload);
     const shipment = await this.shipments.find(data.shipmentId);
     if (shipment === undefined) {
       // Terminal, not transient: this shipment will never appear, so retrying only burns the
       // budget and — behind an ordering key — blocks every later event for the same entity.
-      throw new TerminalEventError(`unknown shipment ${data.shipmentId}`, { shipmentId: data.shipmentId });
+      throw new TerminalEventError(`unknown shipment ${data.shipmentId}`, {
+        shipmentId: data.shipmentId,
+      });
     }
 
     await this.dispatch.execute({
@@ -47,12 +49,16 @@ export class ShipmentEventsConsumer {
  * terminal — left to throw a TypeError instead, it would nack and redeliver forever.
  */
 function requireShipmentReady(payload: unknown): ShipmentReadyV1 {
-  const data = (typeof payload === "object" && payload !== null ? payload : {}) as Partial<
+  const data = (typeof payload === 'object' && payload !== null ? payload : {}) as Partial<
     Record<keyof ShipmentReadyV1, unknown>
   >;
-  if (typeof data.shipmentId !== "string" || data.shipmentId === "" || typeof data.carrier !== "string") {
-    throw new TerminalEventError("payload is not a ShipmentReadyV1", {
-      received: payload === null ? "null" : typeof payload,
+  if (
+    typeof data.shipmentId !== 'string' ||
+    data.shipmentId === '' ||
+    typeof data.carrier !== 'string'
+  ) {
+    throw new TerminalEventError('payload is not a ShipmentReadyV1', {
+      received: payload === null ? 'null' : typeof payload,
     });
   }
   return { shipmentId: data.shipmentId, carrier: data.carrier };

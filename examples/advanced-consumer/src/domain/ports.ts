@@ -5,7 +5,7 @@
 
 export interface ProjectionChange {
   readonly shipmentId: string;
-  readonly status: "ready" | "cancelled";
+  readonly status: 'ready' | 'cancelled';
   readonly carrier?: string;
   readonly occurredAt: Date;
 }
