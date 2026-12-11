@@ -1,0 +1,41 @@
+.github/workflows/ci.yml
+  s_3ba5b4e6c24bc7::t_c533e9c332873e 351-370,376
+CONTRIBUTING.md
+  s_3ba5b4e6c24bc7::t_6b9d3dfafedd9e 49,78
+examples/advanced-consumer/package.json
+  s_3ba5b4e6c24bc7::t_68134ebbb14a90 8
+examples/minimal-consumer/package.json
+  s_3ba5b4e6c24bc7::t_a63f85159adb11 8
+examples/publisher/package.json
+  s_3ba5b4e6c24bc7::t_e5ccb79761b72d 8
+knip.ts
+  s_3ba5b4e6c24bc7::t_5eb05ff0ffece8 6
+packages/cloudevents/package.json
+  s_3ba5b4e6c24bc7::t_10981c5b383156 48
+packages/nestjs-google-pubsub/package.json
+  s_3ba5b4e6c24bc7::t_cd1827fac4ab39 67
+pnpm-workspace.yaml
+  s_3ba5b4e6c24bc7::t_a9c820ad6bd2e7 52
+scripts/check-no-deep-imports.sh
+  s_3ba5b4e6c24bc7::t_48b7b8d837a397 8-10
+tsconfig.json
+  s_3ba5b4e6c24bc7::t_5b72a81ee44f75 15
+vitest.config.ts
+  s_3ba5b4e6c24bc7::t_bc2e62aca7724e 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f13bd4b566e75a30ecf2775e0e6b6ae755f99ed9",
+  "prompts": {},
+  "sessions": {
+    "s_3ba5b4e6c24bc7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "026b10e8-86f9-483c-a437-b1eb201e8c28",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
