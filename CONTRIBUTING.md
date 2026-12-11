@@ -46,7 +46,7 @@ The repository is a pnpm workspace of two published packages (`packages/cloudeve
 
 ## Quality gates
 
-Both lefthook and CI run these. `pnpm run <name>`:
+CI runs these (and `pnpm run lint` covers the type check, oxlint and the two `lint:*` gates). `pnpm run <name>`:
 
 | Gate                     | What it enforces                                                                                                     |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -75,7 +75,7 @@ wrong: raise it rather than adding the term to the denylist.
 
 `lefthook.yml` is copied from the camcima library standard, so the repo-specific checks are not hook
 jobs: `lint:no-deep-imports` and `lint:neutrality` run as part of `pnpm run lint`, and `test`,
-`typecheck` and `lint:dead-code` run in CI (run them locally before pushing).
+`typecheck`, `lint:dead-code` and semgrep run in CI (run them locally before pushing).
 
 Install gitleaks if you can; CI scanning does not replace catching a secret before it is pushed.
 

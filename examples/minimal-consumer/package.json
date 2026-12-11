@@ -5,7 +5,7 @@
   "description": "Worked example: a Werken consumer whose handler contains business logic only.",
   "type": "module",
   "scripts": {
-    "build": "tsc --build",
+    "build": "tsc --build tsconfig.build.json",
     "start": "node dist/main.worker.js",
     "test": "vitest run"
   },

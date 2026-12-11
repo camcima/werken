@@ -5,7 +5,7 @@
   "description": "Worked example: a Werken consumer with Avro schemas, Postgres idempotency and wildcard routing.",
   "type": "module",
   "scripts": {
-    "build": "tsc --build",
+    "build": "tsc --build tsconfig.build.json",
     "start": "node dist/main.worker.js",
     "provision": "sh scripts/provision.sh",
     "test": "vitest run"

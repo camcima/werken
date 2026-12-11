@@ -348,12 +348,32 @@ jobs:
       - name: Test
         run: pnpm run test
 
+  # Was a pre-push hook only; the hooks are now the shared template, so it gates here instead.
+  semgrep:
+    name: semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    container:
+      # Pinned by digest: the whole job, checkout included, runs inside this
+      # image, so a mutable tag would hand control of a merge gate to whoever
+      # publishes the tag. Bump deliberately.
+      image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Semgrep
+        run: semgrep scan --config auto --error --quiet packages/
+
   # The only required status check besides `pr-title`. Fails unless
   # every job in `needs` succeeded; a skipped job counts as success.
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [test, integration, coverage-upload, verify-pack, osv-scanner, codeql]
+    needs: [test, integration, coverage-upload, verify-pack, osv-scanner, codeql, semgrep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

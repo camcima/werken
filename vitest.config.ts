@@ -20,7 +20,7 @@ export default defineConfig({
      *
      * The first test in a file that calls `listen()` pays a lazy `require` of
      * `@google-cloud/pubsub`, which is gRPC and protobufs and costs ~800ms on an idle machine.
-     * Multiply that across parallel workers on a loaded box — CI, or the pre-push hook running
+     * Multiply that across parallel workers on a loaded box — CI, or a developer running
      * this alongside tsc, knip and semgrep — and a test that normally takes 20ms times out. It
      * presents as a different test each run, always as a timeout and never as an assertion, which
      * is the signature of contention rather than a defect.

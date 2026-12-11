@@ -49,7 +49,7 @@ overrides:
   undici: '>=8.5.0' # added 2026-08-02
   # GHSA-ghv9-86vm-4v8m (CVSS 9.2), added 2026-12-03 (commit 8996bf4): command injection when
   # spawning batch files on Windows, fixed in 7.1.0. Reaches this tree through
-  # @google-cloud/pubsub -> google-gax -> rimraf -> glob -> foreground-child. Both declare
+  # @google-cloud/pubsub -> google-gax -> rimraf -> glob -> foreground-child. Its parents declare
   # ^7.0.6, so this only moves the lockfile off a version it had already pinned; no range is forced.
   cross-spawn: ^7.1.0
   # Transitive, dev-only: postcss -> vite -> vitest. GHSA-2v37-7h3g-55p8 (CVSS 8.2), first added

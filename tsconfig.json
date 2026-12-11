@@ -12,7 +12,7 @@
   //
   // `@werken/*` is mapped to source rather than to dist, mirroring the aliases in vitest.shared.ts.
   // The suites execute against source, so that is what they must be checked against — and it keeps
-  // this pass independent of whether dist happens to be built, which matters for the pre-push hook.
+  // this pass independent of whether dist happens to be built.
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     "composite": false,

@@ -3,7 +3,7 @@ import type { KnipConfig } from 'knip';
 /**
  * Dead-code detection: unused files, exports and dependencies.
  *
- * Run by `pnpm run lint:dead-code` and by the pre-push hook. It earns its place here because this
+ * Run by `pnpm run lint:dead-code` and by CI. It earns its place here because this
  * repo just narrowed its public API — once the barrel stops re-exporting the whole engine, an
  * internal symbol that loses its last caller becomes genuinely unreachable rather than
  * "maybe someone imports it", and nothing else in the toolchain notices. `tsc` does not report an
