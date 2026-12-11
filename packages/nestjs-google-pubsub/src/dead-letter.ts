@@ -1,7 +1,7 @@
-import { RpcException } from "@nestjs/microservices";
-import type { PubSubClientLike, TopicLike } from "./options.js";
-import { SCHEMA_ATTRIBUTES } from "./schema/attributes.js";
-import type { IncomingMessage } from "./types.js";
+import { RpcException } from '@nestjs/microservices';
+import type { PubSubClientLike, TopicLike } from './options.js';
+import { SCHEMA_ATTRIBUTES } from './schema/attributes.js';
+import type { IncomingMessage } from './types.js';
 
 /**
  * Raised by a handler for a message that is schema-valid but will never be processable by *this*
@@ -20,14 +20,14 @@ export class TerminalEventError extends RpcException {
     // the transport ever sees it, which would silently turn every terminal failure into a plain
     // nack and an infinite retry loop. An RpcException's payload is passed through untouched.
     super({ [TERMINAL_MARKER]: true, reason, detail } satisfies TerminalPayload);
-    this.name = "TerminalEventError";
+    this.name = 'TerminalEventError';
     this.reason = reason;
     this.detail = detail;
   }
 }
 
 /** Marker so a terminal failure is recognisable after Nest has unwrapped it to a plain payload. */
-const TERMINAL_MARKER = "__werkenTerminalEvent";
+const TERMINAL_MARKER = '__werkenTerminalEvent';
 
 interface TerminalPayload {
   readonly [TERMINAL_MARKER]: true;
@@ -40,19 +40,21 @@ interface TerminalPayload {
  *  - the `TerminalEventError` itself, when a handler is invoked directly
  *  - the unwrapped payload, when the throw passed through Nest's exception filter
  */
-export function asTerminalFailure(error: unknown): { reason: string; detail?: Record<string, unknown> } | null {
+export function asTerminalFailure(
+  error: unknown,
+): { reason: string; detail?: Record<string, unknown> } | null {
   if (error instanceof TerminalEventError) {
     return { reason: error.reason, detail: error.detail };
   }
   const payload = error as Partial<TerminalPayload> | null;
-  if (typeof payload === "object" && payload !== null && payload[TERMINAL_MARKER] === true) {
-    return { reason: payload.reason ?? "terminal event", detail: payload.detail };
+  if (typeof payload === 'object' && payload !== null && payload[TERMINAL_MARKER] === true) {
+    return { reason: payload.reason ?? 'terminal event', detail: payload.detail };
   }
   return null;
 }
 
 /** Which pipeline stage rejected the message. */
-export type DeadLetterStage = "envelope" | "decode" | "handler" | "unhandled";
+export type DeadLetterStage = 'envelope' | 'decode' | 'handler' | 'unhandled';
 
 export interface DeadLetterRequest {
   readonly message: IncomingMessage;
@@ -76,28 +78,28 @@ export interface DeadLetterPublisher {
 
 /** Provenance attributes added alongside the original message's own. */
 export const DEAD_LETTER_ATTRIBUTES = {
-  reason: "werken-dl-reason",
-  sourceSubscription: "werken-dl-source-subscription",
-  timestamp: "werken-dl-timestamp",
-  stage: "werken-dl-stage",
+  reason: 'werken-dl-reason',
+  sourceSubscription: 'werken-dl-source-subscription',
+  timestamp: 'werken-dl-timestamp',
+  stage: 'werken-dl-stage',
   /** JSON of the structured `detail` a TerminalEventError carried, when there was any. */
-  detail: "werken-dl-detail",
+  detail: 'werken-dl-detail',
   /** The original ordering key, so redrive tooling can restore per-entity order. */
-  orderingKey: "werken-dl-ordering-key",
+  orderingKey: 'werken-dl-ordering-key',
   /**
    * How many of the original's own attributes had to be dropped to fit Pub/Sub's 100-attribute
    * limit. Absent when none were — which is every ordinary message.
    */
-  droppedAttributes: "werken-dl-dropped-attributes",
+  droppedAttributes: 'werken-dl-dropped-attributes',
   /**
    * The schema the original was delivered with, from its `googclient_schema*` attributes. Those
    * cannot be forwarded under their own names (see deadLetterAttributes), but the body is forwarded
    * unmodified, so redrive tooling still needs to know which schema it was written against. Absent
    * for a message from a topic without a schema.
    */
-  schemaName: "werken-dl-schema-name",
-  schemaRevision: "werken-dl-schema-revision",
-  schemaEncoding: "werken-dl-schema-encoding",
+  schemaName: 'werken-dl-schema-name',
+  schemaRevision: 'werken-dl-schema-revision',
+  schemaEncoding: 'werken-dl-schema-encoding',
 } as const;
 
 /** Publishes terminal messages to an explicitly configured Pub/Sub topic. */
@@ -139,11 +141,15 @@ function deadLetterAttributes(request: DeadLetterRequest): Record<string, string
     [DEAD_LETTER_ATTRIBUTES.sourceSubscription]: request.subscription,
     [DEAD_LETTER_ATTRIBUTES.timestamp]: request.timestamp.toISOString(),
     [DEAD_LETTER_ATTRIBUTES.stage]: request.stage,
-    ...(request.detail === undefined ? {} : { [DEAD_LETTER_ATTRIBUTES.detail]: serialiseDetail(request.detail) }),
+    ...(request.detail === undefined
+      ? {}
+      : { [DEAD_LETTER_ATTRIBUTES.detail]: serialiseDetail(request.detail) }),
     // Provenance only. Republishing under a real ordering key would need the dead-letter topic
     // built with messageOrdering, and would serialise dead-letter publishes per key — a slow path
     // made slower exactly when things are already going wrong.
-    ...(orderingKey === undefined || orderingKey === "" ? {} : { [DEAD_LETTER_ATTRIBUTES.orderingKey]: orderingKey }),
+    ...(orderingKey === undefined || orderingKey === ''
+      ? {}
+      : { [DEAD_LETTER_ATTRIBUTES.orderingKey]: orderingKey }),
     ...schemaProvenance(request.message.attributes),
   };
 
@@ -155,7 +161,9 @@ function deadLetterAttributes(request: DeadLetterRequest): Record<string, string
   // showed it. Dropped here, before the attribute-limit accounting, which then sees only what is
   // actually forwarded. fromEntries defines rather than assigns, so a `__proto__` key survives.
   const forwarded = Object.fromEntries(
-    Object.entries(request.message.attributes).filter(([key]) => !RESERVED_ATTRIBUTE_PREFIX.test(key)),
+    Object.entries(request.message.attributes).filter(
+      ([key]) => !RESERVED_ATTRIBUTE_PREFIX.test(key),
+    ),
   ) as Record<string, string>;
 
   return withinAttributeLimit(forwarded, provenance);
@@ -170,7 +178,9 @@ function schemaProvenance(original: Readonly<Record<string, string>>): Record<st
     [DEAD_LETTER_ATTRIBUTES.schemaRevision, original[SCHEMA_ATTRIBUTES.revision]],
     [DEAD_LETTER_ATTRIBUTES.schemaEncoding, original[SCHEMA_ATTRIBUTES.encoding]],
   ];
-  return Object.fromEntries(pairs.filter((pair): pair is [string, string] => pair[1] !== undefined && pair[1] !== ""));
+  return Object.fromEntries(
+    pairs.filter((pair): pair is [string, string] => pair[1] !== undefined && pair[1] !== ''),
+  );
 }
 
 /**
@@ -184,7 +194,7 @@ function schemaProvenance(original: Readonly<Record<string, string>>): Record<st
  * gives, and the count that went is reported rather than left to be inferred from a gap.
  */
 const MAX_ATTRIBUTES = 100;
-const CE_PREFIX = "ce-";
+const CE_PREFIX = 'ce-';
 
 function withinAttributeLimit(
   original: Readonly<Record<string, string>>,
@@ -209,7 +219,10 @@ function withinAttributeLimit(
 
   // fromEntries defines rather than assigns, so a carried `__proto__` stays an attribute instead of
   // hitting the prototype setter and vanishing.
-  const attributes = Object.fromEntries(kept.map((key) => [key, original[key]])) as Record<string, string>;
+  const attributes = Object.fromEntries(kept.map((key) => [key, original[key]])) as Record<
+    string,
+    string
+  >;
   return {
     ...attributes,
     ...provenance,
@@ -218,18 +231,18 @@ function withinAttributeLimit(
 }
 
 /** Marks a value as cut rather than letting it read as though the text simply ended there. */
-const TRUNCATION_MARKER = "…[truncated]";
+const TRUNCATION_MARKER = '…[truncated]';
 
 function truncateAttribute(value: string, limit = MAX_ATTRIBUTE_BYTES): string {
-  if (Buffer.byteLength(value, "utf8") <= limit) return value;
+  if (Buffer.byteLength(value, 'utf8') <= limit) return value;
 
-  const budget = limit - Buffer.byteLength(TRUNCATION_MARKER, "utf8");
+  const budget = limit - Buffer.byteLength(TRUNCATION_MARKER, 'utf8');
   let bytes = 0;
-  let head = "";
+  let head = '';
   // Accumulated per code point rather than sliced per byte: slicing bytes can cut a multi-byte
   // sequence into a U+FFFD replacement character, or a surrogate pair into a lone surrogate.
   for (const character of value) {
-    const size = Buffer.byteLength(character, "utf8");
+    const size = Buffer.byteLength(character, 'utf8');
     if (bytes + size > budget) break;
     bytes += size;
     head += character;
@@ -255,9 +268,10 @@ function serialiseDetail(detail: Record<string, unknown>): string {
     return unserialisableMarker(error instanceof Error ? error.message : String(error));
   }
 
-  if (json === undefined) return JSON.stringify({ unserialisable: true, reason: "not representable as JSON" });
+  if (json === undefined)
+    return JSON.stringify({ unserialisable: true, reason: 'not representable as JSON' });
 
-  const bytes = Buffer.byteLength(json, "utf8");
+  const bytes = Buffer.byteLength(json, 'utf8');
   return bytes <= MAX_ATTRIBUTE_BYTES ? json : JSON.stringify({ truncated: true, bytes });
 }
 
@@ -268,8 +282,13 @@ function serialiseDetail(detail: Record<string, unknown>): string {
  */
 function unserialisableMarker(reason: string): string {
   const whole = JSON.stringify({ unserialisable: true, reason });
-  if (Buffer.byteLength(whole, "utf8") <= MAX_ATTRIBUTE_BYTES) return whole;
+  if (Buffer.byteLength(whole, 'utf8') <= MAX_ATTRIBUTE_BYTES) return whole;
 
-  const cut = JSON.stringify({ unserialisable: true, reason: truncateAttribute(reason, MAX_ATTRIBUTE_BYTES / 2) });
-  return Buffer.byteLength(cut, "utf8") <= MAX_ATTRIBUTE_BYTES ? cut : JSON.stringify({ unserialisable: true });
+  const cut = JSON.stringify({
+    unserialisable: true,
+    reason: truncateAttribute(reason, MAX_ATTRIBUTE_BYTES / 2),
+  });
+  return Buffer.byteLength(cut, 'utf8') <= MAX_ATTRIBUTE_BYTES
+    ? cut
+    : JSON.stringify({ unserialisable: true });
 }

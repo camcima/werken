@@ -1,6 +1,6 @@
-import avro from "avsc";
-import { escapeControlCharacters } from "../logging.js";
-import { SchemaRevisionCache } from "./cache.js";
+import avro from 'avsc';
+import { escapeControlCharacters } from '../logging.js';
+import { SchemaRevisionCache } from './cache.js';
 
 /** Schema metadata Pub/Sub attaches to a message. See `SCHEMA_ATTRIBUTES` for the wire names. */
 export interface SchemaMessageMeta {
@@ -15,7 +15,7 @@ export class SchemaDecodeError extends Error {
     readonly cause?: unknown,
   ) {
     super(message);
-    this.name = "SchemaDecodeError";
+    this.name = 'SchemaDecodeError';
   }
 }
 
@@ -36,9 +36,9 @@ export interface AvroCodecOptions {
   maxCachedRevisions?: number;
   cacheTtlMs?: number;
   now?: () => number;
-  logger?: Pick<Console, "debug" | "warn">;
+  logger?: Pick<Console, 'debug' | 'warn'>;
   /** Called once per schema lookup, so the cache hit rate can be reported as a metric. */
-  onCacheResult?: (result: "hit" | "miss") => void;
+  onCacheResult?: (result: 'hit' | 'miss') => void;
 }
 
 /** One revision of one schema, as Pub/Sub names it on a message. */
@@ -123,24 +123,33 @@ export class AvroCodec {
       // read, so falling back there would only replace this marked availability failure with an
       // unmarked parse failure — and the pipeline would dead-letter a perfectly decodable message
       // under onDecodeFailure instead of nacking it under onSchemaUnavailable.
-      if (this.strict || schema.encoding !== "JSON" || !(error instanceof WriterSchemaUnavailableError)) {
+      if (
+        this.strict ||
+        schema.encoding !== 'JSON' ||
+        !(error instanceof WriterSchemaUnavailableError)
+      ) {
         // Name the cause: "could not resolve" alone does not distinguish a client without schema
         // support from a schema with no definition from a Schema Service outage, and those need
         // different responses.
         throw error instanceof SchemaDecodeError
           ? error
-          : new SchemaDecodeError(`could not resolve writer schema ${described}: ${asMessage(error)}`, error);
+          : new SchemaDecodeError(
+              `could not resolve writer schema ${described}: ${asMessage(error)}`,
+              error,
+            );
       }
-      this.options.logger?.warn(`werken: falling back to plain JSON for ${described}: ${asMessage(error)}`);
+      this.options.logger?.warn(
+        `werken: falling back to plain JSON for ${described}: ${asMessage(error)}`,
+      );
       return parsePlainJson(body);
     }
 
     try {
-      if (schema.encoding === "JSON") {
+      if (schema.encoding === 'JSON') {
         // Pub/Sub's JSON encoding is standard Avro JSON, where a nullable union is
         // {"string":"v"} and not "v". fromString applies those rules; JSON.parse would not.
         // Round-tripping through the writer's binary form is how the resolver gets applied.
-        const writerValue = resolved.writerType.fromString(body.toString("utf8"));
+        const writerValue: unknown = resolved.writerType.fromString(body.toString('utf8'));
         return readThroughResolver(resolved, resolved.writerType.toBuffer(writerValue));
       }
       return readThroughResolver(resolved, body);
@@ -152,7 +161,9 @@ export class AvroCodec {
   private async resolve(ref: SchemaRevisionRef): Promise<ResolvedSchema> {
     const readerType = this.options.readerTypeFor(ref.name);
     if (readerType === undefined) {
-      throw new SchemaDecodeError(`no reader type registered for schema ${escapeControlCharacters(ref.name)}`);
+      throw new SchemaDecodeError(
+        `no reader type registered for schema ${escapeControlCharacters(ref.name)}`,
+      );
     }
 
     // An unknown revision is the normal steady state while a producer rolls out ahead of its
@@ -198,7 +209,7 @@ export class AvroCodec {
 export class WriterSchemaUnavailableError extends SchemaDecodeError {
   constructor(revisionQualifiedName: string, cause: unknown) {
     super(`could not fetch writer schema ${revisionQualifiedName}: ${asMessage(cause)}`, cause);
-    this.name = "WriterSchemaUnavailableError";
+    this.name = 'WriterSchemaUnavailableError';
   }
 }
 
@@ -232,25 +243,29 @@ function classifySchemaMeta(
   meta: SchemaMessageMeta,
 ): { name: string; revision: string; encoding: Encoding } | undefined {
   const { name, revision, encoding } = meta;
-  const set = [name, revision, encoding].filter((value) => value !== undefined && value !== "");
+  const set = [name, revision, encoding].filter((value) => value !== undefined && value !== '');
   if (set.length === 0) return undefined;
 
   if (isBlank(name) || isBlank(revision) || isBlank(encoding)) {
     throw new SchemaDecodeError(
       `incomplete schema metadata (name=${quote(name)}, revision=${quote(revision)}, ` +
         `encoding=${quote(encoding)}): Pub/Sub sets all three together, so a partial set ` +
-        "cannot be decoded safely",
+        'cannot be decoded safely',
     );
   }
 
   // Exact, not case-folded: Pub/Sub sends these upper-case, so any other spelling did not come from
   // it. Previously anything that was not JSON took the binary branch, so a typo or a future encoding
   // would be decoded as Avro binary rather than reported.
-  if (encoding !== "JSON" && encoding !== "BINARY") {
-    throw new SchemaDecodeError(`unsupported schema encoding ${quote(encoding)}: expected JSON or BINARY`);
+  if (encoding !== 'JSON' && encoding !== 'BINARY') {
+    throw new SchemaDecodeError(
+      `unsupported schema encoding ${quote(encoding)}: expected JSON or BINARY`,
+    );
   }
   if (!SCHEMA_NAME.test(name)) {
-    throw new SchemaDecodeError(`malformed schema name ${quote(name)}: expected projects/<project>/schemas/<schema>`);
+    throw new SchemaDecodeError(
+      `malformed schema name ${quote(name)}: expected projects/<project>/schemas/<schema>`,
+    );
   }
   if (!SCHEMA_REVISION.test(revision)) {
     throw new SchemaDecodeError(
@@ -266,7 +281,8 @@ function classifySchemaMeta(
  * looser than GCP's rule, which also admits domain-scoped projects (`example.com:project`) and the
  * names emulator users pick; what matters is that it cannot contain a `/` or an `@`.
  */
-const SCHEMA_NAME = /^projects\/[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\/schemas\/[A-Za-z][A-Za-z0-9._~+%-]{2,254}$/;
+const SCHEMA_NAME =
+  /^projects\/[A-Za-z0-9][A-Za-z0-9._:-]{0,99}\/schemas\/[A-Za-z][A-Za-z0-9._~+%-]{2,254}$/;
 
 /**
  * A schema revision id. Pub/Sub's are eight lower-case hex digits, on the emulator and in
@@ -278,13 +294,13 @@ const SCHEMA_REVISION = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** A message-derived value quoted for an error message, which can end up in a log line. */
 function quote(value: string | undefined): string {
-  return escapeControlCharacters(JSON.stringify(value) ?? "undefined");
+  return escapeControlCharacters(JSON.stringify(value) ?? 'undefined');
 }
 
-type Encoding = "JSON" | "BINARY";
+type Encoding = 'JSON' | 'BINARY';
 
 function isBlank(value: string | undefined): value is undefined {
-  return value === undefined || value === "";
+  return value === undefined || value === '';
 }
 
 function readThroughResolver(resolved: ResolvedSchema, buffer: Buffer): unknown {
@@ -301,9 +317,9 @@ function readThroughResolver(resolved: ResolvedSchema, buffer: Buffer): unknown 
 function parsePlainJson(body: Buffer): unknown {
   if (body.length === 0) return undefined;
   try {
-    return JSON.parse(body.toString("utf8"));
+    return JSON.parse(body.toString('utf8'));
   } catch (error) {
-    throw new SchemaDecodeError("message body is not valid JSON", error);
+    throw new SchemaDecodeError('message body is not valid JSON', error);
   }
 }
 
@@ -315,5 +331,9 @@ function asMessage(error: unknown): string {
 const GRPC_NOT_FOUND = 5;
 
 function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && (error as { code?: unknown }).code === GRPC_NOT_FOUND;
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: unknown }).code === GRPC_NOT_FOUND
+  );
 }

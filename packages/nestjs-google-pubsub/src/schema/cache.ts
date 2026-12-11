@@ -13,7 +13,7 @@ interface BaseCacheOptions<T, R> {
    * whether a given lookup cost a Schema Service call; a counter sampled later cannot attribute
    * individual lookups.
    */
-  onResult?: (result: "hit" | "miss") => void;
+  onResult?: (result: 'hit' | 'miss') => void;
 }
 
 /**
@@ -77,7 +77,7 @@ export class SchemaRevisionCache<T, R = string> {
       this.entries.delete(key);
       this.entries.set(key, entry);
       this.hits++;
-      this.options.onResult?.("hit");
+      this.options.onResult?.('hit');
       return entry.value;
     }
     if (entry !== undefined) this.entries.delete(key);
@@ -87,12 +87,12 @@ export class SchemaRevisionCache<T, R = string> {
     const existing = this.inFlight.get(key);
     if (existing !== undefined) {
       this.hits++;
-      this.options.onResult?.("hit");
+      this.options.onResult?.('hit');
       return existing;
     }
 
     this.misses++;
-    this.options.onResult?.("miss");
+    this.options.onResult?.('miss');
     const pending = this.options
       .fetch(revision)
       .then((value) => {

@@ -1,16 +1,16 @@
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { PubSub } from "@google-cloud/pubsub";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { toPubSubAttributes } from "@werken/cloudevents";
-import { skipUnlessAvailable } from "@werken/test-support";
-import { resetPubSubFixtures, tidyPubSubFixtures } from "@werken/test-support/pubsub";
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { PubSub } from '@google-cloud/pubsub';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { toPubSubAttributes } from '@werken/cloudevents';
+import { skipUnlessAvailable } from '@werken/test-support';
+import { resetPubSubFixtures, tidyPubSubFixtures } from '@werken/test-support/pubsub';
 
 const EMULATOR = process.env.PUBSUB_EMULATOR_HOST;
-const PROJECT = process.env.PUBSUB_PROJECT_ID ?? "werken-it";
-const TYPE = "com.example.shipment.ready.v1";
-const WORKER = fileURLToPath(new URL("../../dist/main.worker.js", import.meta.url));
+const PROJECT = process.env.PUBSUB_PROJECT_ID ?? 'werken-it';
+const TYPE = 'com.example.shipment.ready.v1';
+const WORKER = fileURLToPath(new URL('../../dist/main.worker.js', import.meta.url));
 
 /**
  * The README calls examples/minimal-consumer a complete, runnable service, and its documented path
@@ -23,14 +23,17 @@ const WORKER = fileURLToPath(new URL("../../dist/main.worker.js", import.meta.ur
  * build still works.
  */
 describe.skipIf(
-  skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR) ||
-    skipUnlessAvailable("a built examples/minimal-consumer (run `pnpm run build`)", existsSync(WORKER)),
-)("the worked example builds and runs", () => {
+  skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR) ||
+    skipUnlessAvailable(
+      'a built examples/minimal-consumer (run `pnpm run build`)',
+      existsSync(WORKER),
+    ),
+)('the worked example builds and runs', () => {
   // Fixed, and specific to this file. See @werken/test-support/pubsub for why these are not
   // suffixed per run and why beforeAll deletes before it creates.
-  const topicId = "werken-example-topic";
-  const subscriptionId = "werken-example-sub";
-  const deadLetterTopicId = "werken-example-dead-letters";
+  const topicId = 'werken-example-topic';
+  const subscriptionId = 'werken-example-sub';
+  const deadLetterTopicId = 'werken-example-dead-letters';
   const fixtures = { subscriptions: [subscriptionId], topics: [topicId, deadLetterTopicId] };
   const pubsub = new PubSub({ projectId: PROJECT });
 
@@ -46,7 +49,7 @@ describe.skipIf(
     await pubsub.close();
   });
 
-  test("starts from dist and dispatches a shipment the handler recognises", async () => {
+  test('starts from dist and dispatches a shipment the handler recognises', async () => {
     const child = spawn(process.execPath, [WORKER], {
       env: {
         ...process.env,
@@ -54,39 +57,40 @@ describe.skipIf(
         PUBSUB_SUBSCRIPTION: subscriptionId,
         PUBSUB_DEAD_LETTER_TOPIC: deadLetterTopicId,
       },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-    child.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
+    let output = '';
+    child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()));
 
     try {
       // Published straight away: the subscription retains it until the worker attaches, so this
       // needs no readiness handshake with the child.
       await pubsub.topic(topicId).publishMessage({
-        data: Buffer.from(JSON.stringify({ shipmentId: "known-1", carrier: "dhl" })),
+        data: Buffer.from(JSON.stringify({ shipmentId: 'known-1', carrier: 'dhl' })),
         attributes: toPubSubAttributes({
-          specversion: "1.0",
+          specversion: '1.0',
           // Fixed like the resources it travels on. Nothing dedupes across runs — the example
           // configures no idempotency executor, so the store is the no-op one — and beforeAll
           // recreates the subscription, so this run's copy is the only one on it.
-          id: "01931b7c-3f2a-7000-8000-0000000examp",
-          source: "https://example.test/orders",
+          id: '01931b7c-3f2a-7000-8000-0000000examp',
+          source: 'https://example.test/orders',
           type: TYPE,
-          datacontenttype: "application/json",
+          datacontenttype: 'application/json',
           extensions: {},
         }),
       });
 
       const deadline = Date.now() + 60_000;
       while (Date.now() < deadline && !output.includes('dispatched "known-1" via "dhl"')) {
-        if (child.exitCode !== null) throw new Error(`worker exited early (${child.exitCode}):\n${output}`);
+        if (child.exitCode !== null)
+          throw new Error(`worker exited early (${child.exitCode}):\n${output}`);
         await new Promise((r) => setTimeout(r, 100));
       }
 
       expect(output).toContain('dispatched "known-1" via "dhl"');
     } finally {
-      child.kill("SIGTERM");
+      child.kill('SIGTERM');
     }
   }, 90_000);
 });

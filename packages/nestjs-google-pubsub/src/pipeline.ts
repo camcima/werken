@@ -1,22 +1,22 @@
-import { parseEnvelope } from "@werken/cloudevents";
-import type { CloudEventEnvelope } from "@werken/cloudevents";
-import { buildContext } from "./context.js";
-import { asTerminalFailure } from "./dead-letter.js";
-import type { DeadLetterPublisher, DeadLetterStage } from "./dead-letter.js";
-import { idempotencyKeyToString } from "./idempotency.js";
-import type { IdempotencyKey, IdempotencyStore } from "./idempotency.js";
-import { schemaMetaFromAttributes } from "./schema/attributes.js";
-import type { Telemetry } from "./telemetry.js";
-import { escapeControlCharacters, withEventFields } from "./logging.js";
-import { WriterSchemaUnavailableError } from "./schema/avro-codec.js";
-import type { AvroCodec } from "./schema/avro-codec.js";
-import type { CloudEventContext, IncomingMessage } from "./types.js";
+import { parseEnvelope } from '@werken/cloudevents';
+import type { CloudEventEnvelope } from '@werken/cloudevents';
+import { buildContext } from './context.js';
+import { asTerminalFailure } from './dead-letter.js';
+import type { DeadLetterPublisher, DeadLetterStage } from './dead-letter.js';
+import { idempotencyKeyToString } from './idempotency.js';
+import type { IdempotencyKey, IdempotencyStore } from './idempotency.js';
+import { schemaMetaFromAttributes } from './schema/attributes.js';
+import type { Telemetry } from './telemetry.js';
+import { escapeControlCharacters, withEventFields } from './logging.js';
+import { WriterSchemaUnavailableError } from './schema/avro-codec.js';
+import type { AvroCodec } from './schema/avro-codec.js';
+import type { CloudEventContext, IncomingMessage } from './types.js';
 
 /** What the transport should do with a message once the pipeline has run. */
-export type Outcome = "ack" | "nack" | "dead-letter";
+export type Outcome = 'ack' | 'nack' | 'dead-letter';
 
 /** Policy for a message the pipeline refuses to process. */
-export type RejectionPolicy = "dead-letter" | "nack" | "ack";
+export type RejectionPolicy = 'dead-letter' | 'nack' | 'ack';
 
 export type EventHandler = (data: unknown, ctx: CloudEventContext) => unknown;
 
@@ -35,8 +35,8 @@ export interface ResolvedRoute {
  * Telemetry labels for messages that never reached a route. Bounded stand-ins, so a malformed or
  * unrecognised producer cannot mint an unbounded number of metric series.
  */
-const UNMATCHED_ROUTE = "<unmatched>";
-const INVALID_ROUTE = "<invalid>";
+const UNMATCHED_ROUTE = '<unmatched>';
+const INVALID_ROUTE = '<invalid>';
 
 export interface ValidationOptions {
   /** Default 'dead-letter'. */
@@ -75,7 +75,7 @@ export interface MessagePipelineOptions {
   readonly resolveRoute: (type: string) => ResolvedRoute | null;
   readonly deadLetterPublisher?: DeadLetterPublisher;
   /** Avro schema resolution and decode. Without it, bodies are parsed as plain JSON. */
-  readonly codec?: Pick<AvroCodec, "decode">;
+  readonly codec?: Pick<AvroCodec, 'decode'>;
   /** Duplicate suppression. Defaults to a no-op store that warns loudly at startup. */
   readonly idempotencyStore?: IdempotencyStore;
   /** Identifies this consumer in the idempotency key. Required for a shared store to be correct. */
@@ -87,7 +87,7 @@ export interface MessagePipelineOptions {
   readonly onUnhandledPattern?: RejectionPolicy;
   readonly now?: () => Date;
   readonly telemetry?: Telemetry;
-  readonly logger?: Pick<Console, "warn" | "error"> & Partial<Pick<Console, "debug">>;
+  readonly logger?: Pick<Console, 'warn' | 'error'> & Partial<Pick<Console, 'debug'>>;
 }
 
 /**
@@ -116,8 +116,11 @@ export class MessagePipeline {
     let envelope: CloudEventEnvelope;
     try {
       envelope = parseEnvelope(message.attributes);
-      if (this.options.validation?.requireDataschema === true && envelope.dataschema === undefined) {
-        throw new Error("ce-dataschema is required but absent");
+      if (
+        this.options.validation?.requireDataschema === true &&
+        envelope.dataschema === undefined
+      ) {
+        throw new Error('ce-dataschema is required but absent');
       }
     } catch (error) {
       // Rejected ahead of coalescing, not inside run(). The de-duplication key is built from ce-id
@@ -125,8 +128,8 @@ export class MessagePipeline {
       // keying on: two malformed messages both carrying an empty ce-id would share one outcome, and
       // the transport would ack both while only the first was ever copied to the dead-letter topic.
       const outcome = await this.reject(message, {
-        policy: this.options.validation?.onInvalidEnvelope ?? "dead-letter",
-        stage: "envelope",
+        policy: this.options.validation?.onInvalidEnvelope ?? 'dead-letter',
+        stage: 'envelope',
         reason: asMessage(error),
         now,
       });
@@ -146,7 +149,9 @@ export class MessagePipeline {
     const running = this.inProcess.get(dedupeKey);
     if (running !== undefined) return running;
 
-    const pending = this.run(envelope, message, now).finally(() => this.inProcess.delete(dedupeKey));
+    const pending = this.run(envelope, message, now).finally(() =>
+      this.inProcess.delete(dedupeKey),
+    );
     this.inProcess.set(dedupeKey, pending);
     return pending;
   }
@@ -156,10 +161,14 @@ export class MessagePipeline {
     // store that persists it and serves just the in-process coalescing. A configured store always
     // has a consumer: the transport refuses a missing or blank one at startup, because a shared
     // default would merge two services' de-duplication into one.
-    return { consumer: this.options.consumer ?? "werken", source, id };
+    return { consumer: this.options.consumer ?? 'werken', source, id };
   }
 
-  private async run(envelope: CloudEventEnvelope, message: IncomingMessage, now: () => Date): Promise<Outcome> {
+  private async run(
+    envelope: CloudEventEnvelope,
+    message: IncomingMessage,
+    now: () => Date,
+  ): Promise<Outcome> {
     const telemetry = this.options.telemetry;
 
     const route = this.options.resolveRoute(envelope.type);
@@ -176,11 +185,11 @@ export class MessagePipeline {
     // that case is contract drift, and seeing it join the producer's trace is how it gets noticed.
     // It spans the idempotency check, decode, the handler and the idempotency record, parented on
     // ce-traceparent so the werken.decode/werken.handler children join the producer's trace.
-    const work = (): Promise<Outcome | "skipped_duplicate"> =>
+    const work = (): Promise<Outcome | 'skipped_duplicate'> =>
       route === null
         ? this.reject(message, {
-            policy: this.options.onUnhandledPattern ?? "ack",
-            stage: "unhandled",
+            policy: this.options.onUnhandledPattern ?? 'ack',
+            stage: 'unhandled',
             reason: `no handler registered for ${envelope.type}`,
             now,
           })
@@ -190,11 +199,16 @@ export class MessagePipeline {
       telemetry === undefined
         ? await work()
         : await telemetry.withMessageSpan(
-            { envelope, subscription: this.options.subscription, messageId: message.id, route: label },
+            {
+              envelope,
+              subscription: this.options.subscription,
+              messageId: message.id,
+              route: label,
+            },
             work,
           );
     telemetry?.recordOutcome(label, result);
-    return result === "skipped_duplicate" ? "ack" : result;
+    return result === 'skipped_duplicate' ? 'ack' : result;
   }
 
   private async dispatch(
@@ -203,7 +217,7 @@ export class MessagePipeline {
     envelope: CloudEventEnvelope,
     message: IncomingMessage,
     now: () => Date,
-  ): Promise<Outcome | "skipped_duplicate"> {
+  ): Promise<Outcome | 'skipped_duplicate'> {
     const telemetry = this.options.telemetry;
     const store = this.options.idempotencyStore;
     const key = this.keyFor(envelope.source, envelope.id);
@@ -215,18 +229,21 @@ export class MessagePipeline {
         // Before decode: a duplicate should not pay the decode cost, and a message already
         // processed must still be acked even if its schema has since become unreadable.
         if (await store.has(key, ctx)) {
-          this.options.logger?.debug?.(withEventFields("werken: skipping duplicate", message));
+          this.options.logger?.debug?.(withEventFields('werken: skipping duplicate', message));
           // The caller records this as skipped_duplicate rather than a second ack, and maps it
           // back to an ack for the transport.
-          return "skipped_duplicate";
+          return 'skipped_duplicate';
         }
       } catch (error) {
         // Treating an unreadable store as "not seen" would reprocess every message during an
         // outage. Redelivering is the safer failure.
         this.options.logger?.error(
-          withEventFields(`werken: idempotency check failed: ${asMessage(error)} — nacking`, message),
+          withEventFields(
+            `werken: idempotency check failed: ${asMessage(error)} — nacking`,
+            message,
+          ),
         );
-        return "nack";
+        return 'nack';
       }
     }
 
@@ -234,7 +251,7 @@ export class MessagePipeline {
     try {
       data = await (telemetry === undefined
         ? this.decode(message)
-        : telemetry.withChildSpan("werken.decode", () => this.decode(message)));
+        : telemetry.withChildSpan('werken.decode', () => this.decode(message)));
     } catch (error) {
       telemetry?.recordDecodeFailure(label, decodeReason(error));
       // Two different failures wear the same stage. An unfetchable writer schema says nothing about
@@ -243,9 +260,9 @@ export class MessagePipeline {
       const unavailable = error instanceof WriterSchemaUnavailableError;
       return this.reject(message, {
         policy: unavailable
-          ? (this.options.validation?.onSchemaUnavailable ?? "nack")
-          : (this.options.validation?.onDecodeFailure ?? "dead-letter"),
-        stage: "decode",
+          ? (this.options.validation?.onSchemaUnavailable ?? 'nack')
+          : (this.options.validation?.onDecodeFailure ?? 'dead-letter'),
+        stage: 'decode',
         reason: asMessage(error),
         now,
       });
@@ -255,10 +272,10 @@ export class MessagePipeline {
     try {
       await (telemetry === undefined
         ? settle(await handler(data, ctx))
-        : telemetry.withChildSpan("werken.handler", async () => settle(await handler(data, ctx))));
+        : telemetry.withChildSpan('werken.handler', async () => settle(await handler(data, ctx))));
       telemetry?.recordHandlerDuration(label, Date.now() - startedAt);
       await this.record(key, ctx);
-      return "ack";
+      return 'ack';
     } catch (error) {
       // Recorded here rather than per-branch so a terminal failure counts too — those are often the
       // slowest thing a handler does, and the tail is the reason to keep a histogram at all. Taken
@@ -268,19 +285,21 @@ export class MessagePipeline {
       const terminal = asTerminalFailure(error);
       if (terminal !== null) {
         const outcome = await this.reject(message, {
-          policy: "dead-letter",
-          stage: "handler",
+          policy: 'dead-letter',
+          stage: 'handler',
           reason: terminal.reason,
           detail: terminal.detail,
           now,
         });
         // A dead-lettered message is finished with; recording stops a redelivery re-running the
         // handler and publishing a second copy.
-        if (outcome === "dead-letter") await this.record(key, ctx);
+        if (outcome === 'dead-letter') await this.record(key, ctx);
         return outcome;
       }
-      this.options.logger?.error(withEventFields(`werken: handler failed: ${asMessage(error)}`, message));
-      return "nack";
+      this.options.logger?.error(
+        withEventFields(`werken: handler failed: ${asMessage(error)}`, message),
+      );
+      return 'nack';
     }
   }
 
@@ -300,7 +319,11 @@ export class MessagePipeline {
     const store = this.options.idempotencyStore;
     if (store === undefined) return;
     try {
-      const recorded = await store.tryRecord(key, this.options.idempotencyTtlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS, ctx);
+      const recorded = await store.tryRecord(
+        key,
+        this.options.idempotencyTtlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS,
+        ctx,
+      );
       if (!recorded) {
         // has() said new, tryRecord() says already present: another replica recorded this event
         // between the two calls, so the handler has just run a second time and produced a duplicate
@@ -314,7 +337,9 @@ export class MessagePipeline {
       // The side effect already happened. Nacking now would guarantee a duplicate; acking risks
       // one only if the write was genuinely lost.
       this.options.logger?.error(
-        escapeControlCharacters(`werken: failed to record ${key.id}: ${asMessage(error)} — acking anyway`),
+        escapeControlCharacters(
+          `werken: failed to record ${key.id}: ${asMessage(error)} — acking anyway`,
+        ),
       );
     }
   }
@@ -331,10 +356,10 @@ export class MessagePipeline {
   ): Promise<Outcome> {
     const { policy, stage, reason, detail, now } = rejection;
 
-    if (policy === "ack") return "ack";
-    if (policy === "nack") {
+    if (policy === 'ack') return 'ack';
+    if (policy === 'nack') {
       this.options.logger?.warn(withEventFields(`werken: nacking at ${stage}: ${reason}`, message));
-      return "nack";
+      return 'nack';
     }
 
     const publisher = this.options.deadLetterPublisher;
@@ -347,7 +372,7 @@ export class MessagePipeline {
           message,
         ),
       );
-      return "nack";
+      return 'nack';
     }
 
     try {
@@ -359,30 +384,33 @@ export class MessagePipeline {
         timestamp: now(),
         detail,
       });
-      return "dead-letter";
+      return 'dead-letter';
     } catch (error) {
       // Losing a message is worse than redelivering it.
       this.options.logger?.error(
-        withEventFields(`werken: dead-letter publish failed: ${asMessage(error)} — nacking`, message),
+        withEventFields(
+          `werken: dead-letter publish failed: ${asMessage(error)} — nacking`,
+          message,
+        ),
       );
-      return "nack";
+      return 'nack';
     }
   }
 }
 
 function decodeReason(error: unknown): string {
-  return error instanceof Error ? error.name : "unknown";
+  return error instanceof Error ? error.name : 'unknown';
 }
 
 function plainJson(message: IncomingMessage): unknown {
   if (message.data.length === 0) return undefined;
   try {
-    return JSON.parse(message.data.toString("utf8"));
+    return JSON.parse(message.data.toString('utf8'));
   } catch {
     // A fixed message, not V8's: that one quotes the start of the body verbatim, and the reason is
     // logged and carried in werken-dl-reason. Payload bodies are never logged. Still a SyntaxError,
     // so the decode-failure metric label is unchanged.
-    throw new SyntaxError("message body is not valid JSON");
+    throw new SyntaxError('message body is not valid JSON');
   }
 }
 
@@ -391,11 +419,15 @@ function asMessage(error: unknown): string {
 }
 
 interface ObservableLike {
-  subscribe(observer: { next?: (v: unknown) => void; error: (e: unknown) => void; complete: () => void }): unknown;
+  subscribe(observer: {
+    next?: (v: unknown) => void;
+    error: (e: unknown) => void;
+    complete: () => void;
+  }): unknown;
 }
 
 function isObservableLike(value: unknown): value is ObservableLike {
-  return typeof (value as ObservableLike | null)?.subscribe === "function";
+  return typeof (value as ObservableLike | null)?.subscribe === 'function';
 }
 
 /**
@@ -411,6 +443,7 @@ async function settle(result: unknown): Promise<void> {
 
   await new Promise<void>((resolve, reject) => {
     result.subscribe({
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the observable's error unchanged
       error: (error: unknown) => reject(error),
       complete: () => resolve(),
     });

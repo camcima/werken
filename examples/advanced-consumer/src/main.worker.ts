@@ -1,10 +1,10 @@
-import "reflect-metadata";
-import { NestFactory } from "@nestjs/core";
-import { WerkenPubSubTransport } from "@werken/nestjs-google-pubsub";
-import { WorkerModule, requireDatabaseUrl, requireEnv } from "./worker.module.js";
-import { createPgExecutor } from "./adapters/outbound/pg-executor.js";
-import { createPgPool } from "./adapters/outbound/pg-pool.js";
-import { readerTypesFor } from "./schema/reader-types.js";
+import 'reflect-metadata';
+import { NestFactory } from '@nestjs/core';
+import { WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
+import { WorkerModule, requireDatabaseUrl, requireEnv } from './worker.module.js';
+import { createPgExecutor } from './adapters/outbound/pg-executor.js';
+import { createPgPool } from './adapters/outbound/pg-pool.js';
+import { readerTypesFor } from './schema/reader-types.js';
 
 /**
  * Cloud Run worker pools have no HTTP endpoint and no port to bind, so this is a microservice with
@@ -19,19 +19,19 @@ async function bootstrap() {
   // to share a URL.
   const pool = createPgPool(requireDatabaseUrl());
 
-  const projectId = requireEnv("GCP_PROJECT_ID", "The GCP project holding the subscription.");
+  const projectId = requireEnv('GCP_PROJECT_ID', 'The GCP project holding the subscription.');
 
   const transport = new WerkenPubSubTransport({
     projectId,
     subscription: requireEnv(
-      "PUBSUB_SUBSCRIPTION",
-      "Run `pnpm --filter @werken/example-advanced-consumer provision` first.",
+      'PUBSUB_SUBSCRIPTION',
+      'Run `pnpm --filter @werken/example-advanced-consumer provision` first.',
     ),
     // Required like the rest: three policies below and the handler's TerminalEventError all resolve
     // to it, and without one every one of them nacks forever instead.
     deadLetterTopic: requireEnv(
-      "PUBSUB_DEAD_LETTER_TOPIC",
-      "Run `pnpm --filter @werken/example-advanced-consumer provision` first.",
+      'PUBSUB_DEAD_LETTER_TOPIC',
+      'Run `pnpm --filter @werken/example-advanced-consumer provision` first.',
     ),
 
     // Resolves the writer schema by revision and decodes into the reader type above. Strict by
@@ -40,22 +40,22 @@ async function bootstrap() {
 
     // The projection and the dedup marker share one pool, so both are Mode A against one database.
     idempotency: {
-      consumer: "shipment-projection",
+      consumer: 'shipment-projection',
       executor: () => createPgExecutor(pool),
     },
 
-    validation: { onInvalidEnvelope: "dead-letter", onDecodeFailure: "dead-letter" },
+    validation: { onInvalidEnvelope: 'dead-letter', onDecodeFailure: 'dead-letter' },
     // Dead-letter, not ack. The catch-all `com.example.shipment.*` route already takes every type
     // on this stream, so only off-contract types reach this policy — a producer's typo such as
     // `com.example.shipments.ready.v1`, say. Acking would destroy those with no log and no copy to
     // redrive; on the dead-letter topic they are visible, and recoverable once the producer is fixed.
-    onUnhandledPattern: "dead-letter",
+    onUnhandledPattern: 'dead-letter',
 
     flowControl: { maxOutstandingMessages: 100, maxOutstandingBytes: 50 * 1024 * 1024 },
     ackDeadline: { initialMs: 60_000, maxExtensionMs: 600_000 },
     shutdownDrainTimeoutMs: 30_000,
 
-    telemetry: { serviceName: "shipment-projection" },
+    telemetry: { serviceName: 'shipment-projection' },
   });
 
   const worker = await NestFactory.createMicroservice(WorkerModule.forRoot(pool), {

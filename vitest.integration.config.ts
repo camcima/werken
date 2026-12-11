@@ -1,5 +1,5 @@
-import { defineConfig } from "vitest/config";
-import { INTEGRATION_GLOB, shared } from "./vitest.shared.js";
+import { defineConfig } from 'vitest/config';
+import { INTEGRATION_GLOB, shared } from './vitest.shared.js';
 
 /**
  * The integration run: the emulator, Postgres and built-dist tests. Driven by

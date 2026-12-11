@@ -1,9 +1,13 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { PubSub } from "@google-cloud/pubsub";
-import avro from "avsc";
-import { PartialPublishError, createEventPublisher } from "@werken/nestjs-google-pubsub";
-import type { EventPublisher, PubSubClientLike, PublishRequest } from "@werken/nestjs-google-pubsub";
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { PubSub } from '@google-cloud/pubsub';
+import avro from 'avsc';
+import { PartialPublishError, createEventPublisher } from '@werken/nestjs-google-pubsub';
+import type {
+  EventPublisher,
+  PubSubClientLike,
+  PublishRequest,
+} from '@werken/nestjs-google-pubsub';
 
 export interface ShipmentEvent {
   readonly shipmentId: string;
@@ -11,8 +15,8 @@ export interface ShipmentEvent {
 }
 
 const DEFINITION = readFileSync(
-  fileURLToPath(new URL("../../advanced-consumer/schema/shipment-events.avsc", import.meta.url)),
-  "utf8",
+  fileURLToPath(new URL('../../advanced-consumer/schema/shipment-events.avsc', import.meta.url)),
+  'utf8',
 );
 const WRITER = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema);
 
@@ -20,13 +24,13 @@ const WRITER = avro.Type.forSchema(JSON.parse(DEFINITION) as avro.Schema);
 // named "constructor" or "toString" would return a Function rather than undefined. In a relay that
 // reads the type from a database row or a request, that is producer-chosen input.
 const TOPICS = new Map<string, string>([
-  ["com.example.shipment.ready.v1", "shipment-events"],
-  ["com.example.shipment.cancelled.v1", "shipment-events"],
+  ['com.example.shipment.ready.v1', 'shipment-events'],
+  ['com.example.shipment.cancelled.v1', 'shipment-events'],
 ]);
 
 export function buildPublisher(client: PubSubClientLike): EventPublisher {
   return createEventPublisher({
-    source: "https://example.com/shipping",
+    source: 'https://example.com/shipping',
     client,
     topicResolver: (type) => TOPICS.get(type),
 
@@ -46,24 +50,38 @@ export function buildPublisher(client: PubSubClientLike): EventPublisher {
 
 export function shipmentEvents(): Array<PublishRequest<ShipmentEvent>> {
   return [
-    { type: "com.example.shipment.ready.v1", data: { shipmentId: "s-1", carrier: "dhl" }, subject: "s-1" },
-    { type: "com.example.shipment.ready.v1", data: { shipmentId: "s-2", carrier: "ups" }, subject: "s-2" },
-    { type: "com.example.shipment.cancelled.v1", data: { shipmentId: "s-1", carrier: null }, subject: "s-1" },
+    {
+      type: 'com.example.shipment.ready.v1',
+      data: { shipmentId: 's-1', carrier: 'dhl' },
+      subject: 's-1',
+    },
+    {
+      type: 'com.example.shipment.ready.v1',
+      data: { shipmentId: 's-2', carrier: 'ups' },
+      subject: 's-2',
+    },
+    {
+      type: 'com.example.shipment.cancelled.v1',
+      data: { shipmentId: 's-1', carrier: null },
+      subject: 's-1',
+    },
   ];
 }
 
 async function main() {
   const client = new PubSub({
-    projectId: requireEnv("GCP_PROJECT_ID", "The GCP project holding the shipment-events topic."),
+    projectId: requireEnv('GCP_PROJECT_ID', 'The GCP project holding the shipment-events topic.'),
   }) as unknown as PubSubClientLike;
   try {
     const ids = await buildPublisher(client).publishBatch(shipmentEvents());
-    console.log(`published ${ids.length} events: ${ids.join(", ")}`);
+    console.log(`published ${ids.length} events: ${ids.join(', ')}`);
   } catch (error) {
     // Pub/Sub has no multi-message transaction, so a partly-failed batch leaves the successes
     // published and impossible to unsend. Retrying the whole batch would duplicate them.
     if (error instanceof PartialPublishError) {
-      console.error(`published ${error.published.length}, failed ${error.failures.length} — retry only the failures`);
+      console.error(
+        `published ${error.published.length}, failed ${error.failures.length} — retry only the failures`,
+      );
       for (const failure of error.failures)
         console.error(`  [${failure.index}] ${failure.type}: ${String(failure.cause)}`);
     }
@@ -81,7 +99,7 @@ async function main() {
  */
 function requireEnv(name: string, hint: string): string {
   const value = process.env[name];
-  if (value === undefined || value === "") {
+  if (value === undefined || value === '') {
     throw new Error(`werken example: ${name} is not set. ${hint}`);
   }
   return value;

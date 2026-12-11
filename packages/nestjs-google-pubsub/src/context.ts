@@ -1,5 +1,5 @@
-import type { CloudEventEnvelope } from "@werken/cloudevents";
-import type { CloudEventContext, IncomingMessage } from "./types.js";
+import type { CloudEventEnvelope } from '@werken/cloudevents';
+import type { CloudEventContext, IncomingMessage } from './types.js';
 
 export function buildContext(
   envelope: CloudEventEnvelope,

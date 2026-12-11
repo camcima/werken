@@ -1,10 +1,10 @@
-import { Inject, Injectable } from "@nestjs/common";
-import type { Pool } from "pg";
-import { ShipmentProjection } from "../../domain/ports.js";
-import type { ProjectionChange } from "../../domain/ports.js";
+import { Inject, Injectable } from '@nestjs/common';
+import type { Pool } from 'pg';
+import { ShipmentProjection } from '../../domain/ports.js';
+import type { ProjectionChange } from '../../domain/ports.js';
 
 /** DI token for the shared pool, so the projection and the idempotency store use one connection set. */
-export const PG_POOL = Symbol("PG_POOL");
+export const PG_POOL = Symbol('PG_POOL');
 
 @Injectable()
 export class PgShipmentProjection extends ShipmentProjection {

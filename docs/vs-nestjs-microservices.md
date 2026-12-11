@@ -119,7 +119,7 @@ Werken makes the outcome the handler's return value:
 
 ```ts
 return; // ack
-throw new Error("transient"); // nack → redelivered with backoff
+throw new Error('transient'); // nack → redelivered with backoff
 throw new TerminalEventError(reason); // dead-lettered immediately, original acked
 ```
 

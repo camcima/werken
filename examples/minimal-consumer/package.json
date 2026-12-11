@@ -2,18 +2,18 @@
   "name": "@werken/example-minimal-consumer",
   "version": "0.9.1",
   "private": true,
-  "type": "module",
   "description": "Worked example: a Werken consumer whose handler contains business logic only.",
+  "type": "module",
   "scripts": {
-    "build": "tsc --build",
+    "build": "tsc --build tsconfig.build.json",
     "start": "node dist/main.worker.js",
     "test": "vitest run"
   },
   "dependencies": {
+    "@google-cloud/pubsub": "^6.0.0",
     "@nestjs/common": "^11.2.12",
     "@nestjs/core": "^11.2.12",
     "@nestjs/microservices": "^11.2.12",
-    "@google-cloud/pubsub": "^6.0.0",
     "@werken/nestjs-google-pubsub": "workspace:*",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2"

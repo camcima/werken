@@ -1,4 +1,4 @@
-import type { CloudEventContext } from "./types.js";
+import type { CloudEventContext } from './types.js';
 
 /**
  * Identifies one delivery of one event to one consumer.
@@ -76,7 +76,7 @@ export interface SqlExecutor {
   execute(sql: string, params: readonly unknown[]): Promise<{ rowCount: number }>;
 }
 
-export const DEFAULT_IDEMPOTENCY_TABLE = "werken_processed_events";
+export const DEFAULT_IDEMPOTENCY_TABLE = 'werken_processed_events';
 
 /** Postgres identifiers cannot be bound as parameters, so the table name is validated instead. */
 const SAFE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -205,11 +205,14 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     this.now = options.now ?? Date.now;
     const maxEntries = options.maxEntries;
     if (maxEntries !== undefined && (!Number.isSafeInteger(maxEntries) || maxEntries <= 0)) {
-      throw new Error(`werken: maxEntries must be a positive integer, got ${JSON.stringify(maxEntries)}`);
+      throw new Error(
+        `werken: maxEntries must be a positive integer, got ${JSON.stringify(maxEntries)}`,
+      );
     }
     this.maxEntries = maxEntries ?? Number.POSITIVE_INFINITY;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async tryRecord(key: IdempotencyKey, ttlMs: number): Promise<boolean> {
     const id = idempotencyKeyToString(key);
     if (this.isLive(id)) return false;
@@ -225,6 +228,7 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     return true;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async has(key: IdempotencyKey): Promise<boolean> {
     return this.isLive(idempotencyKeyToString(key));
   }
@@ -274,17 +278,19 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
  * producer reusing a `ce-id` across distinct events can have the second acked unprocessed.
  */
 export class NoopIdempotencyStore implements IdempotencyStore {
-  constructor(logger: Pick<Console, "warn"> = console) {
+  constructor(logger: Pick<Console, 'warn'> = console) {
     logger.warn(
-      "werken: no idempotency store configured — duplicate deliveries WILL be reprocessed. " +
-        "Pub/Sub is at-least-once, so configure a store before running in production.",
+      'werken: no idempotency store configured — duplicate deliveries WILL be reprocessed. ' +
+        'Pub/Sub is at-least-once, so configure a store before running in production.',
     );
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async tryRecord(): Promise<boolean> {
     return true;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async has(): Promise<boolean> {
     return false;
   }

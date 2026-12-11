@@ -12,7 +12,7 @@
 export class ResourcePrefixError extends Error {
   constructor(message: string) {
     super(message);
-    this.name = "ResourcePrefixError";
+    this.name = 'ResourcePrefixError';
   }
 }
 
@@ -24,7 +24,7 @@ export class ResourcePrefixError extends Error {
 const VALID_RESOURCE_ID = /^[A-Za-z][A-Za-z0-9\-._~+%]{2,254}$/;
 
 /** Reserved by Google, and case-sensitive — `GOOG` is accepted, `goog` is not. */
-const RESERVED_PREFIX = "goog";
+const RESERVED_PREFIX = 'goog';
 
 const MIN_LENGTH = 3;
 const MAX_LENGTH = 255;
@@ -39,13 +39,13 @@ export function applyResourcePrefix(name: string, prefix: string | undefined): s
   // A no-op must be a true no-op: the name is the caller's, already accepted by Pub/Sub, and not
   // ours to police. We validate only when we have rewritten it and are therefore responsible for
   // the result.
-  if (prefix === undefined || prefix === "") return name;
+  if (prefix === undefined || prefix === '') return name;
 
-  const separatorIndex = name.lastIndexOf("/");
-  const path = separatorIndex === -1 ? "" : name.slice(0, separatorIndex + 1);
+  const separatorIndex = name.lastIndexOf('/');
+  const path = separatorIndex === -1 ? '' : name.slice(0, separatorIndex + 1);
   const id = separatorIndex === -1 ? name : name.slice(separatorIndex + 1);
 
-  const normalised = prefix.endsWith("-") ? prefix : `${prefix}-`;
+  const normalised = prefix.endsWith('-') ? prefix : `${prefix}-`;
   const scopedId = `${normalised}${id}`;
 
   assertValidResourceId(scopedId, `${path}${scopedId}`);
@@ -64,15 +64,15 @@ export function assertResourcePrefixSafe(
   allowUnsafe: boolean,
   nodeEnv: string | undefined,
 ): void {
-  if (prefix === undefined || prefix === "") return;
+  if (prefix === undefined || prefix === '') return;
   if (allowUnsafe) return;
-  if (nodeEnv !== "production") return;
+  if (nodeEnv !== 'production') return;
 
   throw new ResourcePrefixError(
     `werken: resourcePrefix ${JSON.stringify(prefix)} is set while NODE_ENV=production. ` +
-      "Scoped resources exist only in shared development projects, so a production consumer would " +
-      "subscribe to a name nothing publishes to and silently receive no messages. " +
-      "Set allowUnsafeResourcePrefix: true if this is genuinely intended.",
+      'Scoped resources exist only in shared development projects, so a production consumer would ' +
+      'subscribe to a name nothing publishes to and silently receive no messages. ' +
+      'Set allowUnsafeResourcePrefix: true if this is genuinely intended.',
   );
 }
 
@@ -86,13 +86,13 @@ function assertValidResourceId(id: string, resolvedName: string): void {
   if (id.startsWith(RESERVED_PREFIX)) {
     throw new ResourcePrefixError(
       `werken: resolved resource name ${JSON.stringify(resolvedName)} starts with "${RESERVED_PREFIX}", ` +
-        "which Pub/Sub reserves.",
+        'which Pub/Sub reserves.',
     );
   }
   if (!VALID_RESOURCE_ID.test(id)) {
     throw new ResourcePrefixError(
       `werken: resolved resource name ${JSON.stringify(resolvedName)} is not a valid Pub/Sub resource id. ` +
-        "It must start with a letter and contain only letters, digits, or - . _ ~ + %",
+        'It must start with a letter and contain only letters, digits, or - . _ ~ + %',
     );
   }
 }

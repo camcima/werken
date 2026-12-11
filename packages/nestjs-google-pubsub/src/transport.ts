@@ -1,11 +1,10 @@
-import { Server } from "@nestjs/microservices";
-import type { CustomTransportStrategy } from "@nestjs/microservices";
-import { MessagePipeline } from "./pipeline.js";
-import type { EventHandler } from "./pipeline.js";
-import { PubSubDeadLetterPublisher } from "./dead-letter.js";
-import type { DeadLetterPublisher } from "./dead-letter.js";
-import { AvroCodec } from "./schema/avro-codec.js";
-import { NoopIdempotencyStore, createSqlIdempotencyStore } from "./idempotency.js";
+import { Server } from '@nestjs/microservices';
+import type { CustomTransportStrategy } from '@nestjs/microservices';
+import { MessagePipeline } from './pipeline.js';
+import { PubSubDeadLetterPublisher } from './dead-letter.js';
+import type { DeadLetterPublisher } from './dead-letter.js';
+import { AvroCodec } from './schema/avro-codec.js';
+import { NoopIdempotencyStore, createSqlIdempotencyStore } from './idempotency.js';
 import {
   DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS,
   assertValidOptions,
@@ -13,17 +12,17 @@ import {
   type PubSubClientLike,
   type SubscriptionLike,
   type WerkenTransportOptions,
-} from "./options.js";
-import type { IdempotencyStore } from "./idempotency.js";
-import { applyResourcePrefix, assertResourcePrefixSafe } from "./resource-name.js";
-import { PatternRouter } from "./pattern-router.js";
-import { createTelemetry } from "./telemetry.js";
-import type { Telemetry } from "./telemetry.js";
-import type { IncomingMessage } from "./types.js";
+} from './options.js';
+import type { IdempotencyStore } from './idempotency.js';
+import { applyResourcePrefix, assertResourcePrefixSafe } from './resource-name.js';
+import { PatternRouter } from './pattern-router.js';
+import { createTelemetry } from './telemetry.js';
+import type { Telemetry } from './telemetry.js';
+import type { IncomingMessage } from './types.js';
 
-export type WerkenTransportStatus = "connected" | "disconnected";
+export type WerkenTransportStatus = 'connected' | 'disconnected';
 
-// eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- shape required by Server's EventsMap constraint
+// oxlint-disable-next-line typescript/no-unsafe-function-type -- shape required by Server's EventsMap constraint
 export interface WerkenTransportEvents extends Record<string, Function> {
   error: (error: unknown) => void;
   close: () => void;
@@ -60,7 +59,7 @@ export class WerkenPubSubTransport
    * after it would be a live consumer no later close() could stop; startup checks this instead.
    */
   private closeRequested = false;
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type -- Server<EventsMap> constrains to Record<string, Function>, so this is the type Nest hands us
+  // oxlint-disable-next-line typescript/no-unsafe-function-type -- Server<EventsMap> constrains to Record<string, Function>, so this is the type Nest hands us
   private readonly listeners = new Map<keyof WerkenTransportEvents, Function[]>();
   private pipeline: MessagePipeline;
   private readonly idempotencyStore: IdempotencyStore;
@@ -80,10 +79,12 @@ export class WerkenPubSubTransport
     super();
     // Constructed eagerly so the "no idempotency store" warning fires at startup, not on the first
     // message — an operator should learn about it before traffic arrives.
-    this.idempotencyStore = resolveIdempotencyStore(options, (m: string) => this.logger.warn(m));
+    this.idempotencyStore = resolveIdempotencyStore(options, (m: string) => {
+      this.logger.warn(m);
+    });
     this.telemetry = createTelemetry({
       enabled: options.telemetry?.enabled,
-      serviceName: options.telemetry?.serviceName ?? "werken",
+      serviceName: options.telemetry?.serviceName ?? 'werken',
     });
     // Built without a dead-letter publisher until listen() has a client to give it; terminal
     // messages nack rather than being dropped in the meantime. The raw subscription name is
@@ -100,7 +101,7 @@ export class WerkenPubSubTransport
     return new AvroCodec({
       fetchWriterSchema: async (revisionQualifiedName) => {
         if (client.schema === undefined) {
-          throw new Error("Pub/Sub client does not expose schema()");
+          throw new Error('Pub/Sub client does not expose schema()');
         }
         const schema = await client.schema(revisionQualifiedName).get();
         if (schema.definition === undefined || schema.definition === null) {
@@ -113,7 +114,14 @@ export class WerkenPubSubTransport
       cacheTtlMs: registry.cacheTtlMs,
       maxCachedRevisions: registry.maxCachedRevisions,
       onCacheResult: (result) => this.telemetry.recordSchemaCache(result),
-      logger: { debug: (m) => this.logger.debug?.(m), warn: (m) => this.logger.warn(m) },
+      logger: {
+        debug: (m) => {
+          this.logger.debug?.(m);
+        },
+        warn: (m) => {
+          this.logger.warn(m);
+        },
+      },
     });
   }
 
@@ -136,9 +144,15 @@ export class WerkenPubSubTransport
       // debug included: a skipped duplicate is acked without running the handler, and its debug
       // line is the only trace that leaves in the logs.
       logger: {
-        debug: (m) => this.logger.debug?.(m),
-        warn: (m) => this.logger.warn(m),
-        error: (m) => this.logger.error(m),
+        debug: (m) => {
+          this.logger.debug?.(m);
+        },
+        warn: (m) => {
+          this.logger.warn(m);
+        },
+        error: (m) => {
+          this.logger.error(m);
+        },
       },
     });
   }
@@ -154,7 +168,9 @@ export class WerkenPubSubTransport
     // Reachable without a mistake: with enableShutdownHooks(), a SIGTERM during a slow bootstrap
     // drives close() before app.listen() runs.
     if (this.closeRequested) {
-      throw new Error("werken: listen() called after close() — a closed transport cannot be restarted");
+      throw new Error(
+        'werken: listen() called after close() — a closed transport cannot be restarted',
+      );
     }
 
     // Validated before anything connects, so a bad number fails here rather than as surprising SDK,
@@ -162,7 +178,11 @@ export class WerkenPubSubTransport
     assertValidOptions(this.options);
 
     const prefix = this.options.resourcePrefix;
-    assertResourcePrefixSafe(prefix, this.options.allowUnsafeResourcePrefix === true, process.env.NODE_ENV);
+    assertResourcePrefixSafe(
+      prefix,
+      this.options.allowUnsafeResourcePrefix === true,
+      process.env.NODE_ENV,
+    );
 
     // Resolved before anything connects, so an invalid prefix fails here rather than at first
     // publish, with the full name the operator actually needs to see.
@@ -172,14 +192,16 @@ export class WerkenPubSubTransport
         ? undefined
         : applyResourcePrefix(this.options.deadLetterTopic, prefix);
 
-    if (prefix !== undefined && prefix !== "") {
+    if (prefix !== undefined && prefix !== '') {
       // Silent name rewriting is exactly the thing that costs an hour to diagnose when someone
       // forgets an env var is set.
       this.logger.warn(
         `werken: resourcePrefix ${JSON.stringify(prefix)} is active — subscribing to ` +
           `${JSON.stringify(subscriptionName)}` +
-          (deadLetterTopic === undefined ? "" : ` and dead-lettering to ${JSON.stringify(deadLetterTopic)}`) +
-          ". This is a development-only affordance; unset it in production.",
+          (deadLetterTopic === undefined
+            ? ''
+            : ` and dead-lettering to ${JSON.stringify(deadLetterTopic)}`) +
+          '. This is a development-only affordance; unset it in production.',
       );
     }
 
@@ -191,15 +213,15 @@ export class WerkenPubSubTransport
     // that would never run.
     if (this.getHandlers().size === 0) {
       throw new Error(
-        "werken: no @EventPattern handler was discovered, so every message would be unhandled. " +
+        'werken: no @EventPattern handler was discovered, so every message would be unhandled. ' +
           "Check that the controller declaring the handlers is listed in its module's `controllers` " +
-          "(not `providers`), and that the module is imported by the one passed to createMicroservice().",
+          '(not `providers`), and that the module is imported by the one passed to createMicroservice().',
       );
     }
 
     // Built before anything connects, so an ambiguous or unsupported pattern fails startup rather
     // than leaving a handler that silently never runs.
-    this.router = new PatternRouter(this.getHandlers() as unknown as Iterable<[string, EventHandler]>);
+    this.router = new PatternRouter(this.getHandlers());
 
     this.client = this.options.createClient?.(this.options) ?? this.createDefaultClient();
 
@@ -219,7 +241,7 @@ export class WerkenPubSubTransport
     deadLetterTopic: string | undefined,
     prefix: string | undefined,
   ): Promise<void> {
-    if (this.client === undefined) throw new Error("werken: startup lost its client");
+    if (this.client === undefined) throw new Error('werken: startup lost its client');
 
     // The resolved name, not options.subscription: it is what CloudEventContext.subscription,
     // telemetry labels and dead-letter provenance report, so all three name the resource that
@@ -227,12 +249,15 @@ export class WerkenPubSubTransport
     this.resolvedSubscription = subscriptionName;
     this.pipeline = this.buildPipeline(
       subscriptionName,
-      deadLetterTopic === undefined ? undefined : new PubSubDeadLetterPublisher(this.client, deadLetterTopic),
+      deadLetterTopic === undefined
+        ? undefined
+        : new PubSubDeadLetterPublisher(this.client, deadLetterTopic),
       this.buildCodec(this.client),
     );
 
     this.draining = false;
-    const { flowControl, streamingOptions, minAckDeadlineMs, maxExtensionTimeMs } = toSubscriberOptions(this.options);
+    const { flowControl, streamingOptions, minAckDeadlineMs, maxExtensionTimeMs } =
+      toSubscriberOptions(this.options);
     const Duration = this.loadDuration();
     this.subscription = this.client.subscription(subscriptionName, {
       flowControl,
@@ -249,34 +274,36 @@ export class WerkenPubSubTransport
 
     // The library never provisions resources. A scoped subscription that was not created is a
     // startup failure, not a consumer that sits there healthy and receives nothing.
-    if (prefix !== undefined && prefix !== "" && this.subscription.exists !== undefined) {
+    if (prefix !== undefined && prefix !== '' && this.subscription.exists !== undefined) {
       const [exists] = await this.subscription.exists();
       // The one await in startup, so the one place a close() can land mid-way. drain() has already
       // closed whatever was created; attaching listeners now would revive it.
       if (this.closeRequested) {
-        throw new Error("werken: close() was called while the transport was starting — not subscribing");
+        throw new Error(
+          'werken: close() was called while the transport was starting — not subscribing',
+        );
       }
       if (!exists) {
         throw new Error(
           `werken: subscription ${JSON.stringify(subscriptionName)} does not exist in project ` +
             `${JSON.stringify(this.options.projectId)}. Scoped resources are not created by this library — ` +
-            "create it, or unset resourcePrefix.",
+            'create it, or unset resourcePrefix.',
         );
       }
     }
 
-    this.subscription.on("message", (message: IncomingMessage) => {
+    this.subscription.on('message', (message: IncomingMessage) => {
       void this.handleMessage(message);
     });
 
-    this.subscription.on("error", (error: unknown) => {
+    this.subscription.on('error', (error: unknown) => {
       // Logged as well as emitted. Registering an `on('error')` listener is optional, and a broker
       // error that disappears silently is exactly what gets diagnosed hours too late.
       this.logger.error(`werken: subscription error: ${asMessage(error)}`);
-      this.emit("error", error);
+      this.emit('error', error);
     });
 
-    this._status$.next("connected");
+    this._status$.next('connected');
   }
 
   /**
@@ -364,7 +391,9 @@ export class WerkenPubSubTransport
       try {
         await this.subscription?.close();
       } catch (error) {
-        this.logger.error(`werken: failed to close the subscription during drain: ${asMessage(error)}`);
+        this.logger.error(
+          `werken: failed to close the subscription during drain: ${asMessage(error)}`,
+        );
       }
       await this.client?.close();
     } catch (error) {
@@ -373,16 +402,19 @@ export class WerkenPubSubTransport
       this.subscription?.removeAllListeners();
       this.subscription = undefined;
       this.client = undefined;
-      this._status$.next("disconnected");
+      this._status$.next('disconnected');
       this.logger.log(
         `werken: drain complete — completed=${completed - nacked} nacked=${nacked} ` +
-          `durationMs=${Date.now() - startedAt}${timedOut ? " (timed out)" : ""}`,
+          `durationMs=${Date.now() - startedAt}${timedOut ? ' (timed out)' : ''}`,
       );
-      this.emit("close");
+      this.emit('close');
     }
   }
 
-  on<K extends keyof WerkenTransportEvents, F extends WerkenTransportEvents[K]>(event: K, callback: F): void {
+  on<K extends keyof WerkenTransportEvents, F extends WerkenTransportEvents[K]>(
+    event: K,
+    callback: F,
+  ): void {
     const existing = this.listeners.get(event) ?? [];
     existing.push(callback);
     this.listeners.set(event, existing);
@@ -396,7 +428,7 @@ export class WerkenPubSubTransport
    */
   unwrap<T>(): T {
     if (this.subscription === undefined) {
-      throw new Error("werken: transport is not listening — call listen() before unwrap()");
+      throw new Error('werken: transport is not listening — call listen() before unwrap()');
     }
     return this.subscription as T;
   }
@@ -416,8 +448,11 @@ export class WerkenPubSubTransport
   /** The SDK's Duration class, or undefined if the peer dependency is not installed. */
   private loadDuration(): { from(like: { millis: number }): unknown } | undefined {
     try {
-      const pkg = this.loadPackage<Record<string, unknown>>("@google-cloud/pubsub", WerkenPubSubTransport.name);
-      return pkg["Duration"] as { from(like: { millis: number }): unknown } | undefined;
+      const pkg = this.loadPackage<Record<string, unknown>>(
+        '@google-cloud/pubsub',
+        WerkenPubSubTransport.name,
+      );
+      return pkg['Duration'] as { from(like: { millis: number }): unknown } | undefined;
     } catch {
       return undefined;
     }
@@ -427,7 +462,7 @@ export class WerkenPubSubTransport
     // Nest's own helper, so @google-cloud/pubsub stays a peer dependency and resolution works the
     // same way in the ESM and CJS builds.
     const { PubSub } = this.loadPackage<{ new (o: unknown): PubSubClientLike }>(
-      "@google-cloud/pubsub",
+      '@google-cloud/pubsub',
       WerkenPubSubTransport.name,
     ) as unknown as { PubSub: new (o: unknown) => PubSubClientLike };
 
@@ -475,7 +510,7 @@ export class WerkenPubSubTransport
     try {
       this.logger.error(
         `werken: pipeline failed for ${message.id}: ${asMessage(error)}` +
-          (unsettled ? " — nacking" : " — already settled, leaving it"),
+          (unsettled ? ' — nacking' : ' — already settled, leaving it'),
       );
     } catch {
       /* the logger is a candidate for having thrown above; there is nowhere left to report this */
@@ -506,13 +541,15 @@ export class WerkenPubSubTransport
     // that finishes after that point must not settle its message a second time: the redelivery is
     // already under way, so acking here would race it.
     if (!this.inFlight.has(message)) {
-      this.logger.warn(`werken: dropping late ${outcome} for ${message.id} — the drain already nacked it`);
+      this.logger.warn(
+        `werken: dropping late ${outcome} for ${message.id} — the drain already nacked it`,
+      );
       return;
     }
 
     // 'dead-letter' means the copy is already safely on the dead-letter topic, so the original can
     // be acked. A failed dead-letter publish comes back as 'nack' instead.
-    const acking = outcome === "ack" || outcome === "dead-letter";
+    const acking = outcome === 'ack' || outcome === 'dead-letter';
     // Marked before the attempt: a settle that throws has still been tried, and the subscriber that
     // refused it is gone, so a second attempt from abandonMessage could only throw again.
     this.settled.add(message);
@@ -526,7 +563,9 @@ export class WerkenPubSubTransport
       // Settling throws if the subscriber closed underneath us. Redelivery already covers the
       // message, whereas an unhandled rejection out of the fire-and-forget message listener in
       // listen() would take the whole process down.
-      this.logger.error(`werken: failed to ${acking ? "ack" : "nack"} ${message.id}: ${asMessage(error)}`);
+      this.logger.error(
+        `werken: failed to ${acking ? 'ack' : 'nack'} ${message.id}: ${asMessage(error)}`,
+      );
     }
   }
 
@@ -541,6 +580,7 @@ export class WerkenPubSubTransport
   private emit<K extends keyof WerkenTransportEvents>(event: K, ...args: unknown[]): void {
     for (const listener of this.listeners.get(event) ?? []) {
       try {
+        // oxlint-disable-next-line typescript/no-unsafe-call -- Nest's EventsMap constrains listeners to `Function`
         listener(...args);
       } catch (error) {
         try {
@@ -569,10 +609,15 @@ function asMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function resolveIdempotencyStore(options: WerkenTransportOptions, warn: (message: string) => void): IdempotencyStore {
+function resolveIdempotencyStore(
+  options: WerkenTransportOptions,
+  warn: (message: string) => void,
+): IdempotencyStore {
   const config = options.idempotency;
   if (config?.store !== undefined && config.executor !== undefined) {
-    throw new Error("werken: idempotency.store and idempotency.executor are mutually exclusive — supply one");
+    throw new Error(
+      'werken: idempotency.store and idempotency.executor are mutually exclusive — supply one',
+    );
   }
   if (config?.store !== undefined) return config.store;
   if (config?.executor !== undefined) {

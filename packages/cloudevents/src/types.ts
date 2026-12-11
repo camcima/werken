@@ -7,7 +7,7 @@ export type PubSubAttributes = Readonly<Record<string, string>>;
  */
 export interface CloudEventEnvelope {
   /** The only version `parseEnvelope` accepts, so the only one this package will write. */
-  readonly specversion: "1.0";
+  readonly specversion: '1.0';
   readonly id: string;
   readonly source: string;
   readonly type: string;

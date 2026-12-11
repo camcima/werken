@@ -1,4 +1,4 @@
-import type { IncomingMessage } from "./types.js";
+import type { IncomingMessage } from './types.js';
 
 /**
  * Fields carried on every pipeline log line.
@@ -18,10 +18,10 @@ export interface EventLogFields {
 
 export function eventLogFields(message: IncomingMessage): EventLogFields {
   return {
-    ceId: message.attributes["ce-id"],
-    ceType: message.attributes["ce-type"],
-    ceSource: message.attributes["ce-source"],
-    ceSubject: message.attributes["ce-subject"],
+    ceId: message.attributes['ce-id'],
+    ceType: message.attributes['ce-type'],
+    ceSource: message.attributes['ce-source'],
+    ceSubject: message.attributes['ce-subject'],
     // Normalised the same way as CloudEventContext: Pub/Sub reports 0 without a dead-letter policy.
     deliveryAttempt: message.deliveryAttempt ? message.deliveryAttempt : 1,
     messageId: message.id,
@@ -50,5 +50,8 @@ export function withEventFields(text: string, message: IncomingMessage): string 
  * (C0, DEL and C1), and the two Unicode line separators, are written as their JSON escapes instead.
  */
 export function escapeControlCharacters(text: string): string {
-  return text.replace(/[\p{Cc}\u2028\u2029]/gu, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return text.replace(
+    /[\p{Cc}\u2028\u2029]/gu,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
 }

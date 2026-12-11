@@ -1,5 +1,5 @@
-import type { Pool } from "pg";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import type { Pool } from 'pg';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 /**
  * Mode A: a pool-backed executor. The dedup insert runs in its own transaction, separate from the

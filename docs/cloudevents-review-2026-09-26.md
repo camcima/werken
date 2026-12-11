@@ -51,9 +51,9 @@ Writing extensions first protects required attributes because those are always o
 const attributes = toPubSubAttributes({
   ...base,
   extensions: {
-    time: "not-a-timestamp",
-    dataschema: "https://untrusted.example/schema",
-    traceparent: "injected",
+    time: 'not-a-timestamp',
+    dataschema: 'https://untrusted.example/schema',
+    traceparent: 'injected',
   },
 });
 // ce-time, ce-dataschema, and ce-traceparent are emitted.
@@ -95,8 +95,8 @@ The promise that unknown attributes are never dropped also has an edge case: `ce
 Ordinary values allowed by `CloudEventEnvelope` can produce attributes that `parseEnvelope` rejects:
 
 ```ts
-toPubSubAttributes({ ...base, specversion: "0.3" }); // succeeds
-toPubSubAttributes({ ...base, id: "" }); // succeeds
+toPubSubAttributes({ ...base, specversion: '0.3' }); // succeeds
+toPubSubAttributes({ ...base, id: '' }); // succeeds
 toPubSubAttributes({ ...base, time: new Date(NaN) }); // throws RangeError
 ```
 

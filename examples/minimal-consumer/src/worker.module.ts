@@ -1,19 +1,25 @@
-import { Module } from "@nestjs/common";
-import { ShipmentEventsConsumer } from "./adapters/inbound/shipment-events.consumer.js";
-import { DispatchShipment, ShipmentLookup } from "./domain/ports.js";
+import { Module } from '@nestjs/common';
+import { ShipmentEventsConsumer } from './adapters/inbound/shipment-events.consumer.js';
+import { DispatchShipment, ShipmentLookup } from './domain/ports.js';
 
 /** Stand-ins so the example runs on its own; a real service binds these to real adapters. */
 class InMemoryShipmentLookup extends ShipmentLookup {
+  // oxlint-disable-next-line typescript/require-await -- implements the async ShipmentLookup port
   async find(id: string) {
-    return typeof id === "string" && id.startsWith("known-") ? { id, destination: "warehouse-3" } : undefined;
+    return typeof id === 'string' && id.startsWith('known-')
+      ? { id, destination: 'warehouse-3' }
+      : undefined;
   }
 }
 
 class LoggingDispatchShipment extends DispatchShipment {
+  // oxlint-disable-next-line typescript/require-await -- implements the async DispatchShipment port
   async execute(command: { shipment: { id: string }; carrier: string }) {
     // Quoted and escaped, because both values come from the message body: a raw line break in one
     // would let a producer forge whole log lines.
-    console.log(`dispatched ${quoteForLog(command.shipment.id)} via ${quoteForLog(command.carrier)}`);
+    console.log(
+      `dispatched ${quoteForLog(command.shipment.id)} via ${quoteForLog(command.carrier)}`,
+    );
   }
 }
 
@@ -28,7 +34,7 @@ class LoggingDispatchShipment extends DispatchShipment {
 function quoteForLog(value: string): string {
   return JSON.stringify(value).replace(
     /[\p{Cc}\u2028\u2029]/gu,
-    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
+    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
   );
 }
 

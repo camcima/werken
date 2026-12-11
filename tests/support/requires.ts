@@ -10,7 +10,7 @@
  * `WERKEN_REQUIRE_INTEGRATION=1` turns that skip into a hard failure. CI sets it, so the integration
  * job can only pass by actually running.
  */
-const REQUIRED = process.env.WERKEN_REQUIRE_INTEGRATION === "1";
+const REQUIRED = process.env.WERKEN_REQUIRE_INTEGRATION === '1';
 
 /**
  * Returns whether to skip, for `describe.skipIf`. Throws instead when integration is required.
@@ -25,8 +25,8 @@ export function skipUnlessAvailable(dependency: string, available: unknown): boo
   if (REQUIRED) {
     throw new Error(
       `werken: ${dependency} is unavailable, but WERKEN_REQUIRE_INTEGRATION=1 says the integration ` +
-        "suite must run. Refusing to skip: a silently skipped integration suite passes CI while " +
-        "testing nothing. Start the dependencies with `docker compose up -d` (see CONTRIBUTING.md).",
+        'suite must run. Refusing to skip: a silently skipped integration suite passes CI while ' +
+        'testing nothing. Start the dependencies with `docker compose up -d` (see CONTRIBUTING.md).',
     );
   }
   return true;

@@ -1,8 +1,8 @@
-import { Controller } from "@nestjs/common";
-import { Ctx, EventPattern, Payload } from "@nestjs/microservices";
-import { TerminalEventError } from "@werken/nestjs-google-pubsub";
-import type { CloudEventContext } from "@werken/nestjs-google-pubsub";
-import { ShipmentProjection } from "../../domain/ports.js";
+import { Controller } from '@nestjs/common';
+import { Ctx, EventPattern, Payload } from '@nestjs/microservices';
+import { TerminalEventError } from '@werken/nestjs-google-pubsub';
+import type { CloudEventContext } from '@werken/nestjs-google-pubsub';
+import { ShipmentProjection } from '../../domain/ports.js';
 
 /**
  * How far an event's `ce-time` may run ahead of the broker-assigned publish time before it is
@@ -31,24 +31,24 @@ export class ShipmentEventsConsumer {
    * Every revision of ready. The wildcard is per kind, not per stream, so a ready.v2 lands here
    * without a code change while the status still comes from what the event says happened.
    */
-  @EventPattern("com.example.shipment.ready.*")
+  @EventPattern('com.example.shipment.ready.*')
   async onShipmentReady(@Payload() data: unknown, @Ctx() ctx: CloudEventContext) {
     const event = requireShipmentEvent(data);
     await this.projection.apply({
       shipmentId: event.shipmentId,
-      status: "ready",
+      status: 'ready',
       carrier: event.carrier ?? undefined,
       occurredAt: requirePlausibleEventTime(ctx),
     });
   }
 
   /** Every revision of cancelled, for the same reason. */
-  @EventPattern("com.example.shipment.cancelled.*")
+  @EventPattern('com.example.shipment.cancelled.*')
   async onShipmentCancelled(@Payload() data: unknown, @Ctx() ctx: CloudEventContext) {
     const event = requireShipmentEvent(data);
     await this.projection.apply({
       shipmentId: event.shipmentId,
-      status: "cancelled",
+      status: 'cancelled',
       // Deliberately erases the carrier (the projection writes it as NULL): a cancelled shipment
       // has no carrier handling it, and leaving the old one there reads as though it still does.
       carrier: undefined,
@@ -64,7 +64,7 @@ export class ShipmentEventsConsumer {
    * resurrect cancelled shipments, and acking it would lose it; on the dead-letter topic it waits to
    * be redriven once the projection learns the new kind.
    */
-  @EventPattern("com.example.shipment.*")
+  @EventPattern('com.example.shipment.*')
   onUnknownShipmentEvent(@Payload() _data: unknown, @Ctx() ctx: CloudEventContext) {
     throw new TerminalEventError(`no projection for ${ctx.type}`, { type: ctx.type });
   }
@@ -79,15 +79,15 @@ export class ShipmentEventsConsumer {
  * tell — and would redeliver forever.
  */
 function requireShipmentEvent(data: unknown): ShipmentEventV1 & { shipmentId: string } {
-  const event = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
+  const event = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
   const { shipmentId, carrier } = event;
-  if (typeof shipmentId !== "string" || shipmentId === "") {
-    throw new TerminalEventError("payload carries no shipmentId", {
-      received: typeof data === "object" && data !== null ? Object.keys(data) : typeof data,
+  if (typeof shipmentId !== 'string' || shipmentId === '') {
+    throw new TerminalEventError('payload carries no shipmentId', {
+      received: typeof data === 'object' && data !== null ? Object.keys(data) : typeof data,
     });
   }
-  if (carrier !== undefined && carrier !== null && typeof carrier !== "string") {
-    throw new TerminalEventError("payload carrier is not a string", { received: typeof carrier });
+  if (carrier !== undefined && carrier !== null && typeof carrier !== 'string') {
+    throw new TerminalEventError('payload carrier is not a string', { received: typeof carrier });
   }
   return { shipmentId, carrier };
 }
@@ -101,7 +101,7 @@ function requireShipmentEvent(data: unknown): ShipmentEventV1 & { shipmentId: st
 function requirePlausibleEventTime(ctx: CloudEventContext): Date {
   const aheadMs = ctx.time.getTime() - ctx.publishTime.getTime();
   if (aheadMs > MAX_EVENT_TIME_SKEW_MS) {
-    throw new TerminalEventError("event time is ahead of its publish time", {
+    throw new TerminalEventError('event time is ahead of its publish time', {
       time: ctx.time.toISOString(),
       publishTime: ctx.publishTime.toISOString(),
       maxSkewMs: MAX_EVENT_TIME_SKEW_MS,

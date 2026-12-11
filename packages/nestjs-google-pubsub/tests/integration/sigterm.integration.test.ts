@@ -1,15 +1,15 @@
-import { spawn } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { PubSub } from "@google-cloud/pubsub";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { toPubSubAttributes } from "@werken/cloudevents";
-import { skipUnlessAvailable } from "@werken/test-support";
-import { resetPubSubFixtures, tidyPubSubFixtures } from "@werken/test-support/pubsub";
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { PubSub } from '@google-cloud/pubsub';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { toPubSubAttributes } from '@werken/cloudevents';
+import { skipUnlessAvailable } from '@werken/test-support';
+import { resetPubSubFixtures, tidyPubSubFixtures } from '@werken/test-support/pubsub';
 
 const EMULATOR = process.env.PUBSUB_EMULATOR_HOST;
-const PROJECT = process.env.PUBSUB_PROJECT_ID ?? "werken-it";
-const TYPE = "com.example.slow.v1";
-const WORKER = fileURLToPath(new URL("./sigterm-worker.mjs", import.meta.url));
+const PROJECT = process.env.PUBSUB_PROJECT_ID ?? 'werken-it';
+const TYPE = 'com.example.slow.v1';
+const WORKER = fileURLToPath(new URL('./sigterm-worker.mjs', import.meta.url));
 
 /**
  * Acceptance criterion 5: SIGTERM mid-flight drains cleanly — zero message loss, zero acks of
@@ -17,11 +17,11 @@ const WORKER = fileURLToPath(new URL("./sigterm-worker.mjs", import.meta.url));
  * because the failure it guards against is the single most likely source of production duplicates
  * and the least likely thing to be caught by accident.
  */
-describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM mid-flight", () => {
+describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))('SIGTERM mid-flight', () => {
   // Fixed, and specific to this file. See @werken/test-support/pubsub for why these are not
   // suffixed per run and why beforeAll deletes before it creates.
-  const topicId = "werken-sigterm-topic";
-  const subscriptionId = "werken-sigterm-sub";
+  const topicId = 'werken-sigterm-topic';
+  const subscriptionId = 'werken-sigterm-sub';
   const fixtures = { subscriptions: [subscriptionId], topics: [topicId] };
   const pubsub = new PubSub({ projectId: PROJECT });
 
@@ -43,11 +43,11 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
     await pubsub.topic(topicId).publishMessage({
       data: Buffer.from(JSON.stringify({ id })),
       attributes: toPubSubAttributes({
-        specversion: "1.0",
+        specversion: '1.0',
         id,
-        source: "https://example.test/service",
+        source: 'https://example.test/service',
         type: TYPE,
-        datacontenttype: "application/json",
+        datacontenttype: 'application/json',
         extensions: {},
       }),
     });
@@ -56,19 +56,26 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
   function runWorker(env: Record<string, string>) {
     const events: Array<Record<string, unknown>> = [];
     const child = spawn(process.execPath, [WORKER], {
-      env: { ...process.env, WERKEN_SUBSCRIPTION: subscriptionId, PUBSUB_PROJECT_ID: PROJECT, ...env },
-      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        ...process.env,
+        WERKEN_SUBSCRIPTION: subscriptionId,
+        PUBSUB_PROJECT_ID: PROJECT,
+        ...env,
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
     });
-    child.stdout.on("data", (chunk: Buffer) => {
-      for (const line of chunk.toString().split("\n").filter(Boolean)) {
+    child.stdout.on('data', (chunk: Buffer) => {
+      for (const line of chunk.toString().split('\n').filter(Boolean)) {
         try {
-          events.push(JSON.parse(line));
+          events.push(JSON.parse(line) as Record<string, unknown>);
         } catch {
           /* ignore non-JSON diagnostics */
         }
       }
     });
-    const exited = new Promise<number>((resolve) => child.on("exit", (code) => resolve(code ?? -1)));
+    const exited = new Promise<number>((resolve) =>
+      child.on('exit', (code) => resolve(code ?? -1)),
+    );
     const seen = (event: string) => events.some((e) => e.event === event);
     return { child, events, exited, seen };
   }
@@ -81,13 +88,13 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
         void sub.close();
         resolve(false);
       }, windowMs);
-      sub.on("message", (m) => {
+      sub.on('message', (m) => {
         clearTimeout(timer);
         m.ack();
         void sub.close();
         resolve(true);
       });
-      sub.on("error", () => {
+      sub.on('error', () => {
         clearTimeout(timer);
         resolve(false);
       });
@@ -103,24 +110,24 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
     throw new Error(`timed out waiting for ${what}`);
   };
 
-  test("lets an in-flight handler finish, then exits cleanly", async () => {
-    const worker = runWorker({ WERKEN_HANDLER_MS: "2000", WERKEN_DRAIN_MS: "15000" });
-    await waitFor(() => worker.seen("listening"), 30_000, "worker to start listening");
+  test('lets an in-flight handler finish, then exits cleanly', async () => {
+    const worker = runWorker({ WERKEN_HANDLER_MS: '2000', WERKEN_DRAIN_MS: '15000' });
+    await waitFor(() => worker.seen('listening'), 30_000, 'worker to start listening');
 
-    await publish("sigterm-completes");
-    await waitFor(() => worker.seen("handler:start"), 30_000, "handler to start");
+    await publish('sigterm-completes');
+    await waitFor(() => worker.seen('handler:start'), 30_000, 'handler to start');
 
     // Signal while the handler is definitely still running.
-    worker.child.kill("SIGTERM");
-    await waitFor(() => worker.seen("sigterm"), 10_000, "SIGTERM to be received");
+    worker.child.kill('SIGTERM');
+    await waitFor(() => worker.seen('sigterm'), 10_000, 'SIGTERM to be received');
 
     expect(await worker.exited).toBe(0);
     // The drain waited rather than cutting the handler off.
-    expect(worker.seen("handler:finish")).toBe(true);
-    expect(worker.seen("drained")).toBe(true);
+    expect(worker.seen('handler:finish')).toBe(true);
+    expect(worker.seen('drained')).toBe(true);
 
     const order = worker.events.map((e) => e.event);
-    expect(order.indexOf("handler:finish")).toBeLessThan(order.indexOf("drained"));
+    expect(order.indexOf('handler:finish')).toBeLessThan(order.indexOf('drained'));
 
     // Zero acks of finished work lost: the handler completed inside the drain, so its ack must
     // reach the broker. Removing the 'message' listener used to make the SDK close the subscriber
@@ -130,17 +137,17 @@ describe.skipIf(skipUnlessAvailable("PUBSUB_EMULATOR_HOST", EMULATOR))("SIGTERM 
     expect(await receivesWithin(10_000)).toBe(false);
   }, 90_000);
 
-  test("redelivers work it could not finish, rather than acking it", async () => {
+  test('redelivers work it could not finish, rather than acking it', async () => {
     // Handler outlives the drain budget, so the message must come back — not be lost.
-    const worker = runWorker({ WERKEN_HANDLER_MS: "60000", WERKEN_DRAIN_MS: "500" });
-    await waitFor(() => worker.seen("listening"), 30_000, "worker to start listening");
+    const worker = runWorker({ WERKEN_HANDLER_MS: '60000', WERKEN_DRAIN_MS: '500' });
+    await waitFor(() => worker.seen('listening'), 30_000, 'worker to start listening');
 
-    await publish("sigterm-redelivers");
-    await waitFor(() => worker.seen("handler:start"), 30_000, "handler to start");
+    await publish('sigterm-redelivers');
+    await waitFor(() => worker.seen('handler:start'), 30_000, 'handler to start');
 
-    worker.child.kill("SIGTERM");
+    worker.child.kill('SIGTERM');
     expect(await worker.exited).toBe(0);
-    expect(worker.seen("handler:finish")).toBe(false);
+    expect(worker.seen('handler:finish')).toBe(false);
 
     // Zero message loss: a fresh subscriber receives it again.
     expect(await receivesWithin(30_000)).toBe(true);

@@ -9,7 +9,7 @@
  * built outputs.
  *
  * @param {string} name
- * @returns {unknown | undefined}
+ * @returns {unknown} The module, or undefined when it is not installed.
  */
 function optionalRequire(name) {
   try {

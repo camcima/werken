@@ -36,7 +36,7 @@ export class ShipmentEventsConsumer {
     private readonly shipments: ShipmentLookup,
   ) {}
 
-  @EventPattern("com.example.shipment.ready.v1")
+  @EventPattern('com.example.shipment.ready.v1')
   async onShipmentReady(@Payload() data: ShipmentReadyV1, @Ctx() ctx: CloudEventContext) {
     const shipment = await this.shipments.find(data.shipmentId);
     if (shipment === undefined) {
@@ -162,8 +162,8 @@ const app = await NestFactory.createMicroservice(WorkerModule, {
     projectId: process.env.GCP_PROJECT_ID!,
     subscription: process.env.PUBSUB_SUBSCRIPTION!,
     deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
-    idempotency: { consumer: "shipment-dispatch" },
-    telemetry: { serviceName: "shipment-dispatch" },
+    idempotency: { consumer: 'shipment-dispatch' },
+    telemetry: { serviceName: 'shipment-dispatch' },
   }),
   bufferLogs: true,
 });
@@ -367,9 +367,9 @@ new WerkenPubSubTransport({
   projectId: process.env.GCP_PROJECT_ID!,
   subscription: process.env.PUBSUB_SUBSCRIPTION!,
   idempotency: {
-    consumer: "order-projections", // identifies THIS consumer in the key
+    consumer: 'order-projections', // identifies THIS consumer in the key
     executor: () => myExecutor, // resolved per message — see below
-    table: "werken_processed_events", // optional
+    table: 'werken_processed_events', // optional
   },
 });
 ```
@@ -405,13 +405,13 @@ Five lines each. Every snippet is complete — imports and construction included
 `QueryResult.rowCount` is typed `number | null`, so the `?? 0` is load-bearing.
 
 ```ts
-import { Pool } from "pg";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import { Pool } from 'pg';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 // Required, not optional: pg emits 'error' when an idle pooled client loses its backend, and with
 // no listener that throws and kills the worker without draining. The pool replaces the client.
-pool.on("error", (error) => console.error("idle Postgres client failed", error));
+pool.on('error', (error) => console.error('idle Postgres client failed', error));
 
 const executor: SqlExecutor = {
   execute: async (sql, params) => {
@@ -429,8 +429,8 @@ delete and merge queries" — it is `undefined` for the `SELECT` that `has()` is
 both statements, because both `RETURN`.
 
 ```ts
-import { CompiledQuery, Kysely, PostgresDialect } from "kysely";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import { CompiledQuery, Kysely, PostgresDialect } from 'kysely';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 const db = new Kysely<never>({ dialect: new PostgresDialect({ pool }) });
 
@@ -451,8 +451,8 @@ and note the two drivers return genuinely different shapes.
 With **node-postgres** (`$client` is a `pg` `Pool`):
 
 ```ts
-import { drizzle } from "drizzle-orm/node-postgres";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 const db = drizzle(process.env.DATABASE_URL!);
 
@@ -468,9 +468,9 @@ With **postgres-js** (`$client` is a `postgres` instance; the result is a `RowLi
 array that also carries `.count`):
 
 ```ts
-import { drizzle } from "drizzle-orm/postgres-js";
-import postgres from "postgres";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import { drizzle } from 'drizzle-orm/postgres-js';
+import postgres from 'postgres';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 const db = drizzle(postgres(process.env.DATABASE_URL!));
 
@@ -493,8 +493,8 @@ count but cannot run the `SELECT` that `has()` issues. Since both statements `RE
 `$queryRawUnsafe` handles both.
 
 ```ts
-import { PrismaClient } from "@prisma/client";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import { PrismaClient } from '@prisma/client';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
 const prisma = new PrismaClient();
 
@@ -513,10 +513,13 @@ const executor: SqlExecutor = {
 returns a structured result with `affected`, but you do not need it here.)
 
 ```ts
-import { DataSource } from "typeorm";
-import type { SqlExecutor } from "@werken/nestjs-google-pubsub";
+import { DataSource } from 'typeorm';
+import type { SqlExecutor } from '@werken/nestjs-google-pubsub';
 
-const dataSource = await new DataSource({ type: "postgres", url: process.env.DATABASE_URL }).initialize();
+const dataSource = await new DataSource({
+  type: 'postgres',
+  url: process.env.DATABASE_URL,
+}).initialize();
 
 const executor: SqlExecutor = {
   execute: async (sql, params) => {
@@ -540,16 +543,17 @@ which is precisely `tryRecord`'s contract. The TTL is on the key itself, so expi
 job.
 
 ```ts
-import { createClient } from "redis";
-import { idempotencyKeyToString } from "@werken/nestjs-google-pubsub";
-import type { IdempotencyStore } from "@werken/nestjs-google-pubsub";
+import { createClient } from 'redis';
+import { idempotencyKeyToString } from '@werken/nestjs-google-pubsub';
+import type { IdempotencyStore } from '@werken/nestjs-google-pubsub';
 
 const redis = createClient({ url: process.env.REDIS_URL });
 await redis.connect();
 
 const store: IdempotencyStore = {
   tryRecord: async (key, ttlMs) =>
-    (await redis.set(`werken:${idempotencyKeyToString(key)}`, "1", { NX: true, PX: ttlMs })) === "OK",
+    (await redis.set(`werken:${idempotencyKeyToString(key)}`, '1', { NX: true, PX: ttlMs })) ===
+    'OK',
   has: async (key) => (await redis.exists(`werken:${idempotencyKeyToString(key)}`)) === 1,
 };
 ```
@@ -565,11 +569,13 @@ as "already processed". A TTL index on `expiresAt` handles expiry, so again no p
 // One-off, in your migrations:
 //   db.werken_processed_events.createIndex({ key: 1 }, { unique: true })
 //   db.werken_processed_events.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 })
-import { MongoClient } from "mongodb";
-import { idempotencyKeyToString } from "@werken/nestjs-google-pubsub";
-import type { IdempotencyStore } from "@werken/nestjs-google-pubsub";
+import { MongoClient } from 'mongodb';
+import { idempotencyKeyToString } from '@werken/nestjs-google-pubsub';
+import type { IdempotencyStore } from '@werken/nestjs-google-pubsub';
 
-const collection = (await new MongoClient(process.env.MONGO_URL!).connect()).db().collection("werken_processed_events");
+const collection = (await new MongoClient(process.env.MONGO_URL!).connect())
+  .db()
+  .collection('werken_processed_events');
 
 const store: IdempotencyStore = {
   tryRecord: async (key, ttlMs) => {
@@ -584,7 +590,8 @@ const store: IdempotencyStore = {
       throw error;
     }
   },
-  has: async (key) => (await collection.countDocuments({ key: idempotencyKeyToString(key) }, { limit: 1 })) > 0,
+  has: async (key) =>
+    (await collection.countDocuments({ key: idempotencyKeyToString(key) }, { limit: 1 })) > 0,
 };
 ```
 
@@ -734,8 +741,8 @@ someone an afternoon before they work out what is happening.
 ```ts
 new WerkenPubSubTransport({
   projectId: process.env.GCP_PROJECT_ID!,
-  subscription: "orders-consumer",
-  deadLetterTopic: "orders-dead-letters",
+  subscription: 'orders-consumer',
+  deadLetterTopic: 'orders-dead-letters',
   // Recommended: the developer's username, from the environment.
   resourcePrefix: process.env.WERKEN_RESOURCE_PREFIX,
 });
@@ -820,7 +827,7 @@ const harness = await createWerkenTestHarness({
   overrides: [{ provide: ShipmentLookup, useValue: fakeShipments }],
 });
 
-await harness.emit("com.example.shipment.ready.v1", payload, { subject: "known-1" });
+await harness.emit('com.example.shipment.ready.v1', payload, { subject: 'known-1' });
 
 expect(harness.acked).toHaveLength(1);
 expect(harness.deadLettered).toHaveLength(0);
@@ -839,16 +846,16 @@ end without a GCP project.
 
 ```ts
 const publisher = createEventPublisher({
-  source: "https://example.com/orders",
+  source: 'https://example.com/orders',
   client: new PubSub({ projectId }),
   topicResolver: (type) => topicMap[type],
   encode: (type, data) => Buffer.from(readerTypes[type].toString(data)), // Avro JSON
 });
 
 await publisher.publish({
-  type: "com.example.order.placed.v1",
-  data: { orderId: "abc" },
-  subject: "abc",
+  type: 'com.example.order.placed.v1',
+  data: { orderId: 'abc' },
+  subject: 'abc',
 });
 ```
 
@@ -858,12 +865,12 @@ lie:
 
 ```ts
 const publisher = createEventPublisher({
-  source: "https://example.com/orders",
+  source: 'https://example.com/orders',
   client: new PubSub({ projectId }),
   topicResolver: (type) => topicMap[type],
   encode: (type, data) => ({
     data: protobufFor(type).encode(data).finish(),
-    datacontenttype: "application/protobuf",
+    datacontenttype: 'application/protobuf',
   }),
 });
 ```
@@ -888,7 +895,7 @@ from each message's key regardless (in 6.x it reads the option only to refuse pu
 
 ```ts
 const publisher = createEventPublisher({
-  source: "https://example.com/orders",
+  source: 'https://example.com/orders',
   client: new PubSub({ projectId }),
   topicResolver: (type) => topicMap[type],
   ordering: true, // without this, `subject` is not used as an ordering key
@@ -948,8 +955,8 @@ per ordering key — and returns the message ids:
 
 ```ts
 const ids = await publisher.publishBatch([
-  { type: "com.example.order.placed.v1", data: { orderId: "abc" }, subject: "abc" },
-  { type: "com.example.order.placed.v1", data: { orderId: "def" }, subject: "def" },
+  { type: 'com.example.order.placed.v1', data: { orderId: 'abc' }, subject: 'abc' },
+  { type: 'com.example.order.placed.v1', data: { orderId: 'def' }, subject: 'def' },
 ]);
 ```
 
@@ -1004,13 +1011,11 @@ republish is a second, distinct event that nothing suppresses.
 
 ```ts
 await sql.transaction(async (tx) => {
-  await tx.query("update orders set status = $2 where id = $1", [orderId, "placed"]);
-  await tx.query("insert into outbox (event_id, type, subject, payload, created_at) values ($1, $2, $3, $4, now())", [
-    uuidv7(),
-    "com.example.order.placed.v1",
-    orderId,
-    JSON.stringify({ orderId }),
-  ]);
+  await tx.query('update orders set status = $2 where id = $1', [orderId, 'placed']);
+  await tx.query(
+    'insert into outbox (event_id, type, subject, payload, created_at) values ($1, $2, $3, $4, now())',
+    [uuidv7(), 'com.example.order.placed.v1', orderId, JSON.stringify({ orderId })],
+  );
 });
 ```
 
@@ -1049,7 +1054,9 @@ await sql.transaction(async (tx) => {
   }
 
   if (publishedRows.length > 0) {
-    await tx.query("update outbox set published_at = now() where id = any($1)", [publishedRows.map((row) => row.id)]);
+    await tx.query('update outbox set published_at = now() where id = any($1)', [
+      publishedRows.map((row) => row.id),
+    ]);
   }
 });
 ```

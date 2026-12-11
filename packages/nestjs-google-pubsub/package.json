@@ -3,30 +3,40 @@
   "version": "0.9.1",
   "description": "NestJS custom transport for Google Cloud Pub/Sub speaking CloudEvents 1.0. Write an event consumer as an ordinary Nest controller.",
   "keywords": [
+    "cloudevents",
+    "events",
+    "microservices",
     "nestjs",
     "pubsub",
-    "cloudevents",
-    "microservices",
-    "transport",
-    "events"
+    "transport"
   ],
-  "author": "Carlos Cima",
-  "license": "MIT",
-  "engines": {
-    "node": ">=22"
-  },
   "homepage": "https://github.com/camcima/werken#readme",
+  "bugs": {
+    "url": "https://github.com/camcima/werken/issues"
+  },
+  "license": "MIT",
+  "author": "Carlos Cima",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/camcima/werken.git",
     "directory": "packages/nestjs-google-pubsub"
   },
-  "bugs": {
-    "url": "https://github.com/camcima/werken/issues"
-  },
+  "files": [
+    "dist",
+    "!dist/**/*.tsbuildinfo",
+    "!dist/**/*.map"
+  ],
   "type": "module",
+  "sideEffects": false,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "testing": [
+        "./dist/testing/index.d.ts"
+      ]
+    }
+  },
   "exports": {
     ".": {
       "import": {
@@ -50,24 +60,11 @@
     },
     "./package.json": "./package.json"
   },
-  "typesVersions": {
-    "*": {
-      "testing": [
-        "./dist/testing/index.d.ts"
-      ]
-    }
-  },
-  "sideEffects": false,
-  "files": [
-    "dist",
-    "!dist/**/*.tsbuildinfo",
-    "!dist/**/*.map"
-  ],
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "tsc --build && tsc --build tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', '{\\\"type\\\":\\\"commonjs\\\"}\\\\n')\""
+    "build": "tsc --build tsconfig.build.json && tsc --build tsconfig.cjs.json && node -e \"require('fs').writeFileSync('dist/cjs/package.json', '{\\\"type\\\":\\\"commonjs\\\"}\\\\n')\""
   },
   "dependencies": {
     "@werken/cloudevents": "workspace:^",
@@ -88,5 +85,8 @@
     "@opentelemetry/api": {
       "optional": true
     }
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

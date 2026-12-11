@@ -1,5 +1,5 @@
 /** Prefix every CloudEvents attribute carries as a Pub/Sub message attribute (binary content mode). */
-export const CE_PREFIX = "ce-";
+export const CE_PREFIX = 'ce-';
 
 /**
  * Attribute names this package lifts into named envelope fields, without the prefix. Shared by the
@@ -7,15 +7,15 @@ export const CE_PREFIX = "ce-";
  * may not use cannot drift apart.
  */
 export const ENVELOPE_ATTRIBUTES: ReadonlySet<string> = new Set([
-  "specversion",
-  "id",
-  "source",
-  "type",
-  "subject",
-  "time",
-  "datacontenttype",
-  "dataschema",
-  "traceparent",
-  "tracestate",
-  "ingestiontime",
+  'specversion',
+  'id',
+  'source',
+  'type',
+  'subject',
+  'time',
+  'datacontenttype',
+  'dataschema',
+  'traceparent',
+  'tracestate',
+  'ingestiontime',
 ]);

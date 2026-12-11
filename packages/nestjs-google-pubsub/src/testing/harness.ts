@@ -1,14 +1,14 @@
-import { EventEmitter } from "node:events";
-import { Test } from "@nestjs/testing";
-import type { TestingModuleBuilder } from "@nestjs/testing";
-import type { INestMicroservice } from "@nestjs/common";
-import { toPubSubAttributes } from "@werken/cloudevents";
-import { WerkenPubSubTransport } from "../transport.js";
-import { InMemoryIdempotencyStore } from "../idempotency.js";
-import type { WerkenTransportOptions } from "../options.js";
-import type { PubSubClientLike, SubscriptionLike } from "../options.js";
-import type { DeadLetterStage } from "../dead-letter.js";
-import type { IncomingMessage } from "../types.js";
+import { EventEmitter } from 'node:events';
+import { Test } from '@nestjs/testing';
+import type { TestingModuleBuilder } from '@nestjs/testing';
+import type { INestMicroservice } from '@nestjs/common';
+import { toPubSubAttributes } from '@werken/cloudevents';
+import { WerkenPubSubTransport } from '../transport.js';
+import { InMemoryIdempotencyStore } from '../idempotency.js';
+import type { WerkenTransportOptions } from '../options.js';
+import type { PubSubClientLike, SubscriptionLike } from '../options.js';
+import type { DeadLetterStage } from '../dead-letter.js';
+import type { IncomingMessage } from '../types.js';
 
 /** A message the harness pushed through the transport, with the outcome it reached. */
 export interface HarnessRecord {
@@ -37,17 +37,17 @@ export interface EmitOptions {
 
 export interface WerkenTestHarnessOptions {
   /** The Nest module under test — normally the worker module. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- matches Nest's own module typing
+  // oxlint-disable-next-line typescript/no-explicit-any -- matches Nest's own module typing
   readonly module: any;
   /** Provider overrides, so ports can be replaced with fakes. */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- provider tokens are untyped in Nest
+  // oxlint-disable-next-line typescript/no-explicit-any -- provider tokens are untyped in Nest
   readonly overrides?: Array<{ provide: any; useValue: any }>;
   /**
    * Schema handling. `passthrough` — the only mode — sends payloads as plain JSON with no schema
    * resolution, which is what most consumer tests want. Exercise real Avro decoding against the
    * emulator instead; see tests/integration/schema.integration.test.ts.
    */
-  readonly schemas?: "passthrough";
+  readonly schemas?: 'passthrough';
   /** Default `ce-source` for emitted events. */
   readonly source?: string;
   /**
@@ -60,11 +60,11 @@ export interface WerkenTestHarnessOptions {
    */
   readonly now?: () => Date;
   /** Validation policies, so rejection behaviour can be asserted. */
-  readonly validation?: WerkenTransportOptions["validation"];
+  readonly validation?: WerkenTransportOptions['validation'];
   /** What to do with an event no handler matches. Default 'ack'. */
-  readonly onUnhandledPattern?: WerkenTransportOptions["onUnhandledPattern"];
+  readonly onUnhandledPattern?: WerkenTransportOptions['onUnhandledPattern'];
   /** Duplicate suppression. Defaults to a fresh in-memory store per harness. */
-  readonly idempotency?: WerkenTransportOptions["idempotency"];
+  readonly idempotency?: WerkenTransportOptions['idempotency'];
 }
 
 export interface WerkenTestHarness {
@@ -74,7 +74,11 @@ export interface WerkenTestHarness {
    * body that is not JSON. Takes the same delivery options, since how a malformed message behaves
    * is often exactly what depends on the attempt or the ordering key.
    */
-  emitRaw(attributes: Record<string, string>, body: Buffer | string, options?: EmitOptions): Promise<void>;
+  emitRaw(
+    attributes: Record<string, string>,
+    body: Buffer | string,
+    options?: EmitOptions,
+  ): Promise<void>;
   readonly acked: readonly HarnessRecord[];
   readonly nacked: readonly HarnessRecord[];
   /** Messages the pipeline sent to the dead-letter topic, with the reason and stage. */
@@ -93,9 +97,11 @@ class InMemorySubscription extends EventEmitter implements SubscriptionLike {
   }
 }
 
-const DEFAULT_SOURCE = "https://harness.test/consumer";
+const DEFAULT_SOURCE = 'https://harness.test/consumer';
 
-export async function createWerkenTestHarness(options: WerkenTestHarnessOptions): Promise<WerkenTestHarness> {
+export async function createWerkenTestHarness(
+  options: WerkenTestHarnessOptions,
+): Promise<WerkenTestHarness> {
   const acked: HarnessRecord[] = [];
   const nacked: HarnessRecord[] = [];
   const deadLettered: DeadLetteredRecord[] = [];
@@ -125,7 +131,7 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
    */
   const inFlight = new Map<string, HarnessRecord[]>();
   const correlationKey = (attributes: Record<string, string>, body: string) =>
-    JSON.stringify([attributes["ce-id"] ?? "", attributes["ce-type"] ?? "", body]);
+    JSON.stringify([attributes['ce-id'] ?? '', attributes['ce-type'] ?? '', body]);
   const evict = (key: string, record: HarnessRecord) => {
     const queue = inFlight.get(key);
     if (queue === undefined) return;
@@ -137,15 +143,16 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
   const client: PubSubClientLike = {
     subscription: () => subscription,
     topic: () => ({
+      // oxlint-disable-next-line typescript/require-await -- PubSubClientLike.publishMessage must return a promise
       publishMessage: async (published) => {
-        const body = published.data.toString("utf8");
+        const body = published.data.toString('utf8');
         const key = correlationKey(published.attributes, body);
         const record = inFlight.get(key)?.[0] ?? uncorrelated(published.attributes, body);
         evict(key, record);
         deadLettered.push({
           ...record,
-          reason: published.attributes["werken-dl-reason"],
-          stage: published.attributes["werken-dl-stage"] as DeadLetterStage,
+          reason: published.attributes['werken-dl-reason'],
+          stage: published.attributes['werken-dl-stage'] as DeadLetterStage,
         });
         return undefined;
       },
@@ -160,8 +167,10 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
    * reason.
    */
   const uncorrelated = (published: Record<string, string>, body: string): HarnessRecord => {
-    const attributes = Object.fromEntries(Object.entries(published).filter(([k]) => !k.startsWith("werken-dl-")));
-    return { type: attributes["ce-type"], id: attributes["ce-id"] ?? "", attributes, body };
+    const attributes = Object.fromEntries(
+      Object.entries(published).filter(([k]) => !k.startsWith('werken-dl-')),
+    );
+    return { type: attributes['ce-type'], id: attributes['ce-id'] ?? '', attributes, body };
   };
 
   let builder: TestingModuleBuilder = Test.createTestingModule({ imports: [options.module] });
@@ -177,11 +186,11 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
   let app: INestMicroservice | undefined;
   try {
     transport = new WerkenPubSubTransport({
-      projectId: "werken-harness",
-      subscription: "werken-harness-subscription",
+      projectId: 'werken-harness',
+      subscription: 'werken-harness-subscription',
       // A topic name is always configured so dead-lettering is exercised by default; assertions
       // read harness.deadLettered rather than a real broker.
-      deadLetterTopic: "werken-harness-dead-letters",
+      deadLetterTopic: 'werken-harness-dead-letters',
       validation: options.validation,
       onUnhandledPattern: options.onUnhandledPattern,
       idempotency: {
@@ -196,7 +205,7 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
         ...(options.idempotency?.store === undefined && options.idempotency?.executor === undefined
           ? { store: new InMemoryIdempotencyStore({ now: () => now().getTime() }) }
           : {}),
-        consumer: options.idempotency?.consumer ?? "werken-harness",
+        consumer: options.idempotency?.consumer ?? 'werken-harness',
       },
       createClient: () => client,
     });
@@ -216,26 +225,30 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
   const started: INestMicroservice = app;
 
   let sequence = 0;
-  let stopped: "drained" | "closed" | undefined;
+  let stopped: 'drained' | 'closed' | undefined;
 
-  async function push(attributes: Record<string, string>, body: Buffer, extra: EmitOptions): Promise<void> {
+  async function push(
+    attributes: Record<string, string>,
+    body: Buffer,
+    extra: EmitOptions,
+  ): Promise<void> {
     // Once the transport has stopped listening the message would reach nothing and the promise
     // below would never settle. A hung test tells you nothing; this says what you did.
     if (stopped !== undefined) {
       throw new Error(
-        `werken: harness has been ${stopped} — emit before calling ${stopped === "drained" ? "drain()" : "close()"}, ` +
-          "or build a new harness",
+        `werken: harness has been ${stopped} — emit before calling ${stopped === 'drained' ? 'drain()' : 'close()'}, ` +
+          'or build a new harness',
       );
     }
 
     const record: HarnessRecord = {
-      type: attributes["ce-type"],
-      id: attributes["ce-id"] ?? `harness-${++sequence}`,
+      type: attributes['ce-type'],
+      id: attributes['ce-id'] ?? `harness-${++sequence}`,
       attributes,
-      body: body.toString("utf8"),
+      body: body.toString('utf8'),
     };
 
-    const key = correlationKey(attributes, body.toString("utf8"));
+    const key = correlationKey(attributes, body.toString('utf8'));
     const queue = inFlight.get(key);
     if (queue === undefined) inFlight.set(key, [record]);
     else queue.push(record);
@@ -247,7 +260,7 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
         data: body,
         publishTime: now(),
         deliveryAttempt: extra.deliveryAttempt ?? 1,
-        orderingKey: extra.orderingKey ?? "",
+        orderingKey: extra.orderingKey ?? '',
         ack: () => {
           evict(key, record);
           acked.push(record);
@@ -259,7 +272,7 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
           resolve();
         },
       };
-      subscription.emit("message", message);
+      subscription.emit('message', message);
     });
 
     await settled;
@@ -272,13 +285,13 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
 
     async emit(type, data, emitOptions = {}) {
       const attributes = toPubSubAttributes({
-        specversion: "1.0",
+        specversion: '1.0',
         id: emitOptions.id ?? `harness-${++sequence}`,
         source: emitOptions.source ?? source,
         type,
         subject: emitOptions.subject,
         time: emitOptions.time ?? now(),
-        datacontenttype: emitOptions.datacontenttype ?? "application/json",
+        datacontenttype: emitOptions.datacontenttype ?? 'application/json',
         dataschema: emitOptions.dataschema,
         extensions: emitOptions.extensions ?? {},
       });
@@ -294,12 +307,12 @@ export async function createWerkenTestHarness(options: WerkenTestHarnessOptions)
     },
 
     async drain() {
-      stopped = "drained";
+      stopped = 'drained';
       await transport.close();
     },
 
     async close() {
-      stopped ??= "closed";
+      stopped ??= 'closed';
       await started.close();
     },
   };

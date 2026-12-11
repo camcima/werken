@@ -30,8 +30,8 @@ to run its install script in `pnpm-workspace.yaml`). If the hooks are missing, r
 ```bash
 pnpm test              # run the unit tests
 pnpm run test:watch    # watch mode
-pnpm run lint          # ESLint and the type check (tsconfig.typecheck.json)
-pnpm run format        # format with Prettier
+pnpm run lint          # type check (tsconfig.json), oxlint, deep-import and neutrality gates
+pnpm run format        # format with oxfmt
 pnpm run format:check  # check formatting without writing
 pnpm run build         # dual ESM + CJS build of both packages
 pnpm run verify:pack   # pack the tarballs and check them as a consumer would
@@ -46,19 +46,19 @@ The repository is a pnpm workspace of two published packages (`packages/cloudeve
 
 ## Quality gates
 
-Both lefthook and CI run these. `pnpm run <name>`:
+CI runs these (and `pnpm run lint` covers the type check, oxlint and the two `lint:*` gates). `pnpm run <name>`:
 
-| Gate                     | What it enforces                                                                        |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `build`                  | Dual ESM + CJS compile via project references                                           |
-| `lint`                   | ESLint (including a `no-restricted-imports` rule for Nest internals) and `typecheck`    |
-| `typecheck`              | `tsc` over src, tests, the examples and the root configs                                |
-| `format:check`           | Prettier                                                                                |
-| `test` / `test:coverage` | Vitest; `test:coverage` also writes `coverage/lcov.info` and the JUnit report           |
-| `lint:no-deep-imports`   | Acceptance criterion 11: no `@nestjs/*/dist/*` or `/internal/*` imports                 |
-| `lint:neutrality`        | Acceptance criterion 13: no employer or domain nouns in `packages/*/src`                |
-| `lint:dead-code`         | Knip: unused files, exports and dependencies across the workspace                       |
-| `verify:pack`            | Packs both tarballs, loads every entry point as ESM and CommonJS, runs publint and attw |
+| Gate                     | What it enforces                                                                                                     |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `build`                  | Dual ESM + CJS compile via project references                                                                        |
+| `lint`                   | `typecheck`, oxlint (including a `no-restricted-imports` rule for Nest internals), then the two `lint:*` gates below |
+| `typecheck`              | `tsc` over src, tests, the examples and the root configs                                                             |
+| `format:check`           | oxfmt                                                                                                                |
+| `test` / `test:coverage` | Vitest; `test:coverage` also writes `coverage/lcov.info` and the JUnit report                                        |
+| `lint:no-deep-imports`   | Acceptance criterion 11: no `@nestjs/*/dist/*` or `/internal/*` imports                                              |
+| `lint:neutrality`        | Acceptance criterion 13: no employer or domain nouns in `packages/*/src`                                             |
+| `lint:dead-code`         | Knip: unused files, exports and dependencies across the workspace                                                    |
+| `verify:pack`            | Packs both tarballs, loads every entry point as ESM and CommonJS, runs publint and attw                              |
 
 The `lint:*` checks exist because this library is meant to be handed to another team and reused
 unmodified. If a change seems to require the library to understand a domain concept, the design is
@@ -68,12 +68,14 @@ wrong: raise it rather than adding the term to the denylist.
 
 [Lefthook](https://github.com/evilmartians/lefthook) runs these checks:
 
-- **pre-commit** (in parallel): ESLint and `prettier --check` on staged files, the
-  `lint:no-deep-imports` and `lint:neutrality` checks, plus
+- **pre-commit** (in parallel): `oxlint --deny-warnings` and `oxfmt --check` on staged files, plus
   `gitleaks git --pre-commit --staged --redact` when [gitleaks](https://github.com/gitleaks/gitleaks) is installed
 - **commit-msg**: commitlint validates the message against Conventional Commits
-- **pre-push**: `test`, `typecheck` and `lint:dead-code`, then semgrep (when installed) and
-  gitleaks over the commits being pushed (`@{u}..HEAD`), when installed
+- **pre-push**: gitleaks over the commits being pushed (`@{u}..HEAD`), when installed
+
+`lefthook.yml` is copied from the camcima library standard, so the repo-specific checks are not hook
+jobs: `lint:no-deep-imports` and `lint:neutrality` run as part of `pnpm run lint`, and `test`,
+`typecheck`, `lint:dead-code` and semgrep run in CI (run them locally before pushing).
 
 Install gitleaks if you can; CI scanning does not replace catching a secret before it is pushed.
 
@@ -105,7 +107,7 @@ a commit or two before a branch is finished.
 It earns its place because the published API is deliberately narrow. Once `src/index.ts` stops
 re-exporting the engine, an internal symbol that loses its last caller becomes genuinely
 unreachable rather than "maybe someone imports it" — and nothing else notices. `tsc` does not
-report an unused export, and ESLint only ever sees one file at a time.
+report an unused export, and oxlint only ever sees one file at a time.
 
 Two things in `knip.ts` are worth knowing before you edit it:
 
