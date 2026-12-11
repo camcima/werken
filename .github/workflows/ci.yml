@@ -316,11 +316,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  # Nest 12 readiness. Non-blocking by design (a declared canary, so NOT in
-  # `ci-ok.needs`): it warns us before Nest 12 lands, without gating merges on
-  # an upstream prerelease. One Node version is enough for a compatibility canary.
-  nest-next:
-    name: Nest 12 canary
+  # Nest latest readiness. Non-blocking by design (a declared canary, so NOT in
+  # `ci-ok.needs`): the packages' Nest peers are ^11, so testing against the latest
+  # stable Nest warns us before consumers move to the next major, without gating
+  # merges on it. One Node version is enough for a compatibility canary.
+  nest-latest:
+    name: Nest latest canary
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true
@@ -342,10 +343,10 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       # resolvePeersFromWorkspaceRoot=false: with pnpm 11.29 the packages' ^11 Nest peers would
-      # otherwise be wired to a stable @nestjs/core 12.x next to @nestjs/common 11 (a mixed tree
+      # otherwise be wired to the newer @nestjs/core next to @nestjs/common 11 (a mixed tree
       # no consumer has), and every suite fails to load. Each package resolves its own peers.
-      - name: Add the Nest prereleases
-        run: pnpm add -D -w @nestjs/common@next @nestjs/core@next @nestjs/microservices@next --config.resolvePeersFromWorkspaceRoot=false
+      - name: Add the latest Nest release
+        run: pnpm add -D -w @nestjs/common@latest @nestjs/core@latest @nestjs/microservices@latest --config.resolvePeersFromWorkspaceRoot=false
 
       - name: Build
         run: pnpm run build
