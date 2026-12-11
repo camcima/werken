@@ -17,3 +17,6 @@ docs/spikes/
 
 # Subagent-driven-development scratch: ledgers, briefs, review packages
 .superpowers/
+
+# Vitest JUnit report (uploaded to Codecov by CI)
+test-report.junit.xml

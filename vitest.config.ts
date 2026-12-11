@@ -29,6 +29,11 @@ export default defineConfig({
      * bounded by `shutdownDrainTimeoutMs`, not by this.
      */
     testTimeout: 15_000,
-    coverage: shared.coverage,
+    coverage: {
+      ...shared.coverage,
+      // Per-metric floors just under the current unit-run levels (97.99 / 95.05 / 94.17 / 98.79).
+      // The integration run shares the rest of the coverage config but not these.
+      thresholds: { statements: 97, branches: 95, functions: 94, lines: 98 },
+    },
   },
 });

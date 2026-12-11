@@ -47,7 +47,8 @@
         "types": "./dist/cjs/testing/index.d.ts",
         "default": "./dist/cjs/testing/index.js"
       }
-    }
+    },
+    "./package.json": "./package.json"
   },
   "typesVersions": {
     "*": {
