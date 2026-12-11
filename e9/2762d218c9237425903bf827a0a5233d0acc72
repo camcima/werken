@@ -1,0 +1,77 @@
+.oxlintrc.json
+  s_3ba5b4e6c24bc7::t_ba3761fd49510e 12-21
+examples/advanced-consumer/tests/shipment-events.consumer.test.ts
+  s_3ba5b4e6c24bc7::t_9618976f841c03 48,69,86
+examples/minimal-consumer/src/worker.module.ts
+  s_3ba5b4e6c24bc7::t_446b7ab5dde302 7,16
+knip.ts
+  s_3ba5b4e6c24bc7::t_3f1ba36608b13e 20-23,29-31
+packages/nestjs-google-pubsub/src/idempotency.ts
+  s_3ba5b4e6c24bc7::t_7f7b3c3230afef 215,231,288,293
+packages/nestjs-google-pubsub/src/optional-require.cjs
+  s_3ba5b4e6c24bc7::t_f4b98cbd79fdef 12
+packages/nestjs-google-pubsub/src/pipeline.ts
+  s_3ba5b4e6c24bc7::t_ee75e30fe091e6 446
+packages/nestjs-google-pubsub/src/publisher.ts
+  s_3ba5b4e6c24bc7::t_c0e2eb5938d41a 398,427,458
+packages/nestjs-google-pubsub/src/schema/avro-codec.ts
+  s_3ba5b4e6c24bc7::t_a71d91281360e0 152
+packages/nestjs-google-pubsub/src/testing/harness.ts
+  s_3ba5b4e6c24bc7::t_7a0a27af8abcc5 146
+packages/nestjs-google-pubsub/src/transport.ts
+  s_3ba5b4e6c24bc7::t_99443a417e5935 82-84,117-124,147-155,224,583
+packages/nestjs-google-pubsub/tests/dead-letter-publisher.test.ts
+  s_3ba5b4e6c24bc7::t_d24c6bd679b6ee 25,66,85,133,162,182
+packages/nestjs-google-pubsub/tests/dead-letter.test.ts
+  s_3ba5b4e6c24bc7::t_b7e6bc52ad8246 149
+packages/nestjs-google-pubsub/tests/integration/dead-letter.integration.test.ts
+  s_3ba5b4e6c24bc7::t_beb384b4725adb 62,73
+packages/nestjs-google-pubsub/tests/integration/publisher.integration.test.ts
+  s_3ba5b4e6c24bc7::t_cfaf0093fc30ef 5,73,85,93
+packages/nestjs-google-pubsub/tests/integration/schema-forged-attributes.integration.test.ts
+  s_3ba5b4e6c24bc7::t_6273769f1a46ac 125,129,168,172
+packages/nestjs-google-pubsub/tests/integration/schema.integration.test.ts
+  s_3ba5b4e6c24bc7::t_2607b8c7085270 68,73
+packages/nestjs-google-pubsub/tests/integration/sigterm-worker.mjs
+  s_3ba5b4e6c24bc7::t_0ce5dac3880da4 36
+packages/nestjs-google-pubsub/tests/integration/sigterm.integration.test.ts
+  s_3ba5b4e6c24bc7::t_5d8cbcce808af9 70
+packages/nestjs-google-pubsub/tests/integration/transport.integration.test.ts
+  s_3ba5b4e6c24bc7::t_5b546fe8f2c538 5,49,61,107
+packages/nestjs-google-pubsub/tests/lifecycle.test.ts
+  s_3ba5b4e6c24bc7::t_2dbd7db7906a5f 23,162,167,185,229,268,291,314,334,357,372,408,437,462,479,497,525,558,633,669,694,718,737,771,787,810
+packages/nestjs-google-pubsub/tests/logging.test.ts
+  s_3ba5b4e6c24bc7::t_ea864ccda46983 58,100
+packages/nestjs-google-pubsub/tests/otel-loading-absent.test.ts
+  s_3ba5b4e6c24bc7::t_a7dbdc546bb476 30
+packages/nestjs-google-pubsub/tests/otel-loading.test.ts
+  s_3ba5b4e6c24bc7::t_755501a7eb5795 30,65
+packages/nestjs-google-pubsub/tests/pipeline.test.ts
+  s_3ba5b4e6c24bc7::t_a3d9a1f6f1e102 213
+packages/nestjs-google-pubsub/tests/publisher.test.ts
+  s_3ba5b4e6c24bc7::t_a6dc045f653d43 280
+packages/nestjs-google-pubsub/tests/resource-scoping.test.ts
+  s_3ba5b4e6c24bc7::t_babb07cd150fae 65,79,95,119,143,211,229,251,266,279,293,306,325,327,415,418,475,514
+packages/nestjs-google-pubsub/tests/transport-schema.test.ts
+  s_3ba5b4e6c24bc7::t_31d70f4faed6c8 26,121
+packages/nestjs-google-pubsub/tests/transport.test.ts
+  s_3ba5b4e6c24bc7::t_9db51450f2b3c2 20
+packages/nestjs-google-pubsub/tests/wildcard-routing.test.ts
+  s_3ba5b4e6c24bc7::t_4f708948369934 42,54,125,138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e92762d218c9237425903bf827a0a5233d0acc72",
+  "prompts": {},
+  "sessions": {
+    "s_3ba5b4e6c24bc7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "026b10e8-86f9-483c-a437-b1eb201e8c28",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
