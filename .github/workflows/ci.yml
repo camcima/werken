@@ -341,8 +341,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # resolvePeersFromWorkspaceRoot=false: with pnpm 11.29 the packages' ^11 Nest peers would
+      # otherwise be wired to a stable @nestjs/core 12.x next to @nestjs/common 11 (a mixed tree
+      # no consumer has), and every suite fails to load. Each package resolves its own peers.
       - name: Add the Nest prereleases
-        run: pnpm add -D -w @nestjs/common@next @nestjs/core@next @nestjs/microservices@next
+        run: pnpm add -D -w @nestjs/common@next @nestjs/core@next @nestjs/microservices@next --config.resolvePeersFromWorkspaceRoot=false
 
       - name: Build
         run: pnpm run build
