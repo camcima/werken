@@ -45,6 +45,7 @@ describe('shipment events consumer', () => {
     );
 
     expect(projection.applied).toEqual([
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- vitest's asymmetric matchers are typed `any`
       { shipmentId: 's-1', status: 'ready', carrier: 'dhl', occurredAt: expect.any(Date) },
     ]);
     expect(harness.acked).toHaveLength(1);
@@ -65,6 +66,7 @@ describe('shipment events consumer', () => {
           shipmentId: 's-2',
           status: 'cancelled',
           carrier: undefined,
+          // oxlint-disable-next-line typescript/no-unsafe-assignment -- vitest's asymmetric matchers are typed `any`
           occurredAt: expect.any(Date),
         },
       ]);
@@ -81,6 +83,7 @@ describe('shipment events consumer', () => {
     );
 
     expect(projection.applied).toEqual([
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- vitest's asymmetric matchers are typed `any`
       { shipmentId: 's-1', status: 'ready', carrier: 'dhl', occurredAt: expect.any(Date) },
     ]);
   });

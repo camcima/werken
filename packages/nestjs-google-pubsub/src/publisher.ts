@@ -395,7 +395,7 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
       }
     },
     async publishBatch(requests, publishOptions) {
-      const attempted = new Array<Destination | undefined>(requests.length);
+      const attempted = Array.from<Destination | undefined>({ length: requests.length });
 
       // The first pre-queue failure per ordering key. A failure the SDK observes suspends the key
       // and fails everything queued behind it; one it never sees queues nothing, and only this pass
@@ -424,6 +424,7 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
             if (key !== undefined && !blockedEverywhere.has(key)) {
               blockedEverywhere.set(key, { index, type: request.type });
             }
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- rejects with the caught value unchanged, whatever it is
             return Promise.reject(error);
           }
 
@@ -454,6 +455,7 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
                 type: request.type,
               });
             }
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- rejects with the caught value unchanged, whatever it is
             return Promise.reject(error);
           }
         }),

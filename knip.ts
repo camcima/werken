@@ -17,11 +17,18 @@ const config: KnipConfig = {
     },
 
     'packages/cloudevents': {
+      // The public entry point, named explicitly: Knip would otherwise map `exports` back from
+      // dist/ to src/ through the package tsconfig.json's outDir/rootDir, which now live in
+      // tsconfig.build.json (tsconfig.json must include the tests for type-aware linting).
+      entry: ['src/index.ts'],
       project: ['src/**/*.ts', 'tests/**/*.ts'],
     },
 
     'packages/nestjs-google-pubsub': {
       entry: [
+        // The public entry points (`.` and `./testing`); see packages/cloudevents above.
+        'src/index.ts',
+        'src/testing/index.ts',
         // Spawned as child processes by the integration suite rather than imported, so nothing in
         // the module graph points at them and Knip would otherwise call them unused files.
         'tests/integration/dist-smoke-worker.mjs',

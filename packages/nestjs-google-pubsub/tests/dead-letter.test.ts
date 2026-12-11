@@ -146,6 +146,7 @@ describe('provenance', () => {
     ).handle(message());
 
     expect(published[0]).toMatchObject({
+      // oxlint-disable-next-line typescript/no-unsafe-assignment -- vitest's asymmetric matchers are typed `any`
       reason: expect.stringContaining('bad reference'),
       stage: 'handler',
       subscription: SUBSCRIPTION,

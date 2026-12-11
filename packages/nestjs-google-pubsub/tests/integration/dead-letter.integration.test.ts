@@ -6,7 +6,6 @@ import {
   TerminalEventError,
   WerkenPubSubTransport,
 } from '@werken/nestjs-google-pubsub';
-import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
 import { skipUnlessAvailable } from '@werken/test-support';
 import { resetPubSubFixtures, tidyPubSubFixtures } from '@werken/test-support/pubsub';
 
@@ -60,7 +59,7 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
         projectId: PROJECT,
         subscription: subscriptionId,
         deadLetterTopic: deadLetterTopicId,
-        createClient: () => new PubSub({ projectId: PROJECT }) as unknown as PubSubClientLike,
+        createClient: () => new PubSub({ projectId: PROJECT }),
       });
       transport.addHandler(
         TYPE,
@@ -71,6 +70,7 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
       );
 
       await new Promise<void>((resolve, reject) => {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
         transport.listen((error?: unknown) => (error ? reject(error) : resolve()));
       });
 

@@ -10,6 +10,16 @@
   "ignorePatterns": ["**/dist/", "**/node_modules/"],
   "overrides": [
     {
+      // optional-require.cjs is deliberately CommonJS in both builds (see its header): `require` is
+      // its whole job, so the no-require-imports rule cannot apply.
+      // tests/integration/dist-smoke-worker.cjs is its CommonJS twin: it exists to prove the CJS build.
+      "files": [
+        "packages/nestjs-google-pubsub/src/optional-require.cjs",
+        "packages/nestjs-google-pubsub/tests/integration/dist-smoke-worker.cjs"
+      ],
+      "rules": { "typescript/no-require-imports": "off" }
+    },
+    {
       // §2.3 hard rule: no deep imports into Nest internals. Belt and braces alongside
       // scripts/check-no-deep-imports.sh, which is the CI-enforced gate; this catches it in the editor.
       "files": ["**/*.ts", "**/*.js", "**/*.mjs", "**/*.cjs"],

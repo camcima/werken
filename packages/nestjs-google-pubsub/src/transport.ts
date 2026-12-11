@@ -1,7 +1,6 @@
 import { Server } from '@nestjs/microservices';
 import type { CustomTransportStrategy } from '@nestjs/microservices';
 import { MessagePipeline } from './pipeline.js';
-import type { EventHandler } from './pipeline.js';
 import { PubSubDeadLetterPublisher } from './dead-letter.js';
 import type { DeadLetterPublisher } from './dead-letter.js';
 import { AvroCodec } from './schema/avro-codec.js';
@@ -80,7 +79,9 @@ export class WerkenPubSubTransport
     super();
     // Constructed eagerly so the "no idempotency store" warning fires at startup, not on the first
     // message — an operator should learn about it before traffic arrives.
-    this.idempotencyStore = resolveIdempotencyStore(options, (m: string) => this.logger.warn(m));
+    this.idempotencyStore = resolveIdempotencyStore(options, (m: string) => {
+      this.logger.warn(m);
+    });
     this.telemetry = createTelemetry({
       enabled: options.telemetry?.enabled,
       serviceName: options.telemetry?.serviceName ?? 'werken',
@@ -113,7 +114,14 @@ export class WerkenPubSubTransport
       cacheTtlMs: registry.cacheTtlMs,
       maxCachedRevisions: registry.maxCachedRevisions,
       onCacheResult: (result) => this.telemetry.recordSchemaCache(result),
-      logger: { debug: (m) => this.logger.debug?.(m), warn: (m) => this.logger.warn(m) },
+      logger: {
+        debug: (m) => {
+          this.logger.debug?.(m);
+        },
+        warn: (m) => {
+          this.logger.warn(m);
+        },
+      },
     });
   }
 
@@ -136,9 +144,15 @@ export class WerkenPubSubTransport
       // debug included: a skipped duplicate is acked without running the handler, and its debug
       // line is the only trace that leaves in the logs.
       logger: {
-        debug: (m) => this.logger.debug?.(m),
-        warn: (m) => this.logger.warn(m),
-        error: (m) => this.logger.error(m),
+        debug: (m) => {
+          this.logger.debug?.(m);
+        },
+        warn: (m) => {
+          this.logger.warn(m);
+        },
+        error: (m) => {
+          this.logger.error(m);
+        },
       },
     });
   }
@@ -207,9 +221,7 @@ export class WerkenPubSubTransport
 
     // Built before anything connects, so an ambiguous or unsupported pattern fails startup rather
     // than leaving a handler that silently never runs.
-    this.router = new PatternRouter(
-      this.getHandlers() as unknown as Iterable<[string, EventHandler]>,
-    );
+    this.router = new PatternRouter(this.getHandlers());
 
     this.client = this.options.createClient?.(this.options) ?? this.createDefaultClient();
 
@@ -568,6 +580,7 @@ export class WerkenPubSubTransport
   private emit<K extends keyof WerkenTransportEvents>(event: K, ...args: unknown[]): void {
     for (const listener of this.listeners.get(event) ?? []) {
       try {
+        // oxlint-disable-next-line typescript/no-unsafe-call -- Nest's EventsMap constrains listeners to `Function`
         listener(...args);
       } catch (error) {
         try {

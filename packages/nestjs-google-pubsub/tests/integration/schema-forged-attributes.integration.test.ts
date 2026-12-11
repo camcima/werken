@@ -3,7 +3,6 @@ import avro from 'avsc';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { toPubSubAttributes } from '@werken/cloudevents';
 import { DEAD_LETTER_ATTRIBUTES, WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
-import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
 import { skipUnlessAvailable } from '@werken/test-support';
 import { resetPubSubFixtures, tidyPubSubFixtures } from '@werken/test-support/pubsub';
 
@@ -123,10 +122,11 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
         subscription: transportSubId,
         deadLetterTopic: deadLetterTopicId,
         schemaRegistry: { readerTypeFor: (name) => (name === schemaName ? READER : undefined) },
-        createClient: () => new PubSub({ projectId: PROJECT }) as unknown as PubSubClientLike,
+        createClient: () => new PubSub({ projectId: PROJECT }),
       });
       transport.addHandler(TYPE, ((data: unknown) => void handled.push(data)) as never, true);
       await new Promise<void>((resolve, reject) => {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
         transport?.listen((error?: unknown) => (error ? reject(error) : resolve()));
       });
 
@@ -165,10 +165,11 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
         subscription: transportSubId,
         deadLetterTopic: deadLetterTopicId,
         schemaRegistry: { readerTypeFor: (name) => (name === schemaName ? READER : undefined) },
-        createClient: () => new PubSub({ projectId: PROJECT }) as unknown as PubSubClientLike,
+        createClient: () => new PubSub({ projectId: PROJECT }),
       });
       transport.addHandler(TYPE, ((data: unknown) => void handled.push(data)) as never, true);
       await new Promise<void>((resolve, reject) => {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
         transport?.listen((error?: unknown) => (error ? reject(error) : resolve()));
       });
 

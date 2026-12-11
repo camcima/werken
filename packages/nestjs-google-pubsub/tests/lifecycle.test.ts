@@ -20,6 +20,7 @@ function withAHandler(transport: WerkenPubSubTransport): WerkenPubSubTransport {
 /** listen() completes asynchronously — the callback is how Nest learns the transport is ready. */
 const listenReady = (transport: WerkenPubSubTransport) =>
   new Promise<void>((resolve, reject) =>
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
     withAHandler(transport).listen((error?: unknown) => (error ? reject(error) : resolve())),
   );
 
@@ -158,13 +159,12 @@ describe('toSubscriberOptions', () => {
   // subscription.close() with "first.total is not a function". Only the SDK's Duration will do.
   test('hands the SDK real Duration instances, not look-alikes', async () => {
     const { Duration } = await import('@google-cloud/pubsub');
-    const { subscription, client, subscriptionOptions } = fakeClient();
-    void subscription;
+    const { client, subscriptionOptions } = fakeClient();
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
       ackDeadline: { initialMs: 45_000, maxExtensionMs: 300_000 },
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listenReady(transport);
@@ -182,7 +182,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     let finished = false;
@@ -226,7 +226,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     let release: (() => void) | undefined;
@@ -265,7 +265,7 @@ describe('drain on shutdown', () => {
       projectId: 'p',
       subscription: 's',
       shutdownDrainTimeoutMs: 20,
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     transport.addHandler(TYPE, (() => new Promise(() => {})) as never, true);
@@ -288,7 +288,7 @@ describe('drain on shutdown', () => {
       projectId: 'p',
       subscription: 's',
       shutdownDrainTimeoutMs: 20,
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     transport.addHandler(TYPE, (() => new Promise(() => {})) as never, true);
@@ -311,7 +311,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const handler = vi.fn();
     transport.addHandler(TYPE, handler as never, true);
@@ -331,7 +331,7 @@ describe('drain on shutdown', () => {
       projectId: 'p',
       subscription: 's',
       shutdownDrainTimeoutMs: 20,
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const logs: string[] = [];
     vi.spyOn(transport['logger'], 'log').mockImplementation(
@@ -354,7 +354,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listenReady(transport);
@@ -369,7 +369,7 @@ describe('drain on shutdown', () => {
       projectId: 'p',
       subscription: 's',
       shutdownDrainTimeoutMs: 20,
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     let release: (() => void) | undefined;
@@ -405,7 +405,7 @@ describe('drain on shutdown', () => {
       projectId: 'p',
       subscription: 's',
       shutdownDrainTimeoutMs: 20,
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const errors: string[] = [];
     vi.spyOn(transport['logger'], 'error').mockImplementation(
@@ -434,7 +434,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const errors: string[] = [];
     vi.spyOn(transport['logger'], 'error').mockImplementation(
@@ -459,7 +459,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listenReady(transport);
@@ -476,7 +476,7 @@ describe('drain on shutdown', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listenReady(transport);
@@ -494,7 +494,7 @@ describe('stream errors', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const seen: unknown[] = [];
     transport.on('error', (error) => void seen.push(error));
@@ -522,7 +522,7 @@ describe('stream errors', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const errors: string[] = [];
     vi.spyOn(transport['logger'], 'error').mockImplementation(
@@ -555,7 +555,7 @@ describe('a pipeline that throws outside its own guards', () => {
       // Reaches the pipeline's own logging path: no handler matches this message's type, so it is
       // unhandled, and 'nack' is the policy that logs on the way out.
       onUnhandledPattern: 'nack',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     return { transport, subscription };
   }
@@ -630,7 +630,7 @@ describe('a failure after the message was settled', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     transport.addHandler(TYPE, (() => {}) as never, true);
     await listenReady(transport);
@@ -666,7 +666,7 @@ describe('a listener that throws', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'log').mockImplementation(() => {});
     const errors: string[] = [];
@@ -691,7 +691,7 @@ describe('a listener that throws', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'error').mockImplementation(() => {});
     transport.on('error', () => {
@@ -715,7 +715,7 @@ describe('closing down cleanly', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'error').mockImplementation(() => {});
 
@@ -734,7 +734,7 @@ describe('closing down cleanly', () => {
       projectId: 'p',
       subscription: 's',
       shutdownDrainTimeoutMs: 50,
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     transport.addHandler(TYPE, (() => new Promise(() => {})) as never, true);
@@ -768,7 +768,7 @@ describe('close is final', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'log').mockImplementation(() => {});
 
@@ -784,7 +784,7 @@ describe('close is final', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'log').mockImplementation(() => {});
 
@@ -807,7 +807,7 @@ describe('close is final', () => {
       projectId: 'p',
       subscription: 's',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'log').mockImplementation(() => {});
     vi.spyOn(transport['logger'], 'warn').mockImplementation(() => {});

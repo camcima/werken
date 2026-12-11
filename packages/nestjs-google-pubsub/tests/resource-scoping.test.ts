@@ -62,7 +62,7 @@ describe('subscription scoping', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 'orders-consumer',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listen(transport);
@@ -76,7 +76,7 @@ describe('subscription scoping', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listen(transport);
@@ -92,7 +92,7 @@ describe('subscription scoping', () => {
       subscription: 'orders-consumer',
       deadLetterTopic: 'orders-dead-letters',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listen(transport);
@@ -116,7 +116,7 @@ describe('subscription scoping', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     const warnings: string[] = [];
     vi.spyOn(transport['logger'], 'warn').mockImplementation(
@@ -140,7 +140,7 @@ describe('the resolved name is what the pipeline reports', () => {
       resourcePrefix: 'alice',
       createClient: () => client as never,
       ...extra,
-    } as never);
+    });
 
   const emit = async (subscription: EventEmitter, attributes: Record<string, string>) => {
     subscription.emit('message', {
@@ -208,7 +208,7 @@ describe('startup failures', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     const error = await listen(transport);
@@ -226,7 +226,7 @@ describe('startup failures', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(String(await listen(transport))).toMatch(/does not exist/i);
@@ -248,7 +248,7 @@ describe('startup failures', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(String(await listen(transport))).toMatch(/permission denied/);
@@ -263,7 +263,7 @@ describe('startup failures', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'not valid',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(String(await listen(transport))).toMatch(/not valid-orders-consumer/);
@@ -276,7 +276,7 @@ describe('startup failures', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(String(await listen(transport))).toMatch(/production/i);
@@ -290,7 +290,7 @@ describe('startup failures', () => {
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
       allowUnsafeResourcePrefix: true,
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(await listen(transport)).toBeUndefined();
@@ -303,7 +303,7 @@ describe('startup failures', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 'orders-consumer',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(await listen(transport)).toBeUndefined();
@@ -322,9 +322,9 @@ describe('numeric option validation', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
       ...options,
-    } as never);
+    });
     return String(await listen(transport));
   };
 
@@ -412,10 +412,10 @@ describe('rejection policy validation', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
       deadLetterTopic: 'dl',
       ...options,
-    } as never);
+    });
     return String(await listen(transport));
   };
 
@@ -472,7 +472,7 @@ describe('rejection policy validation', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     expect(await listen(transport)).toBeUndefined();
@@ -511,7 +511,7 @@ describe('telemetry labelling under a prefix', () => {
       projectId: 'p',
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     vi.spyOn(transport['logger'], 'warn').mockImplementation(() => {});
 

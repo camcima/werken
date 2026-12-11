@@ -149,7 +149,7 @@ export class AvroCodec {
         // Pub/Sub's JSON encoding is standard Avro JSON, where a nullable union is
         // {"string":"v"} and not "v". fromString applies those rules; JSON.parse would not.
         // Round-tripping through the writer's binary form is how the resolver gets applied.
-        const writerValue = resolved.writerType.fromString(body.toString('utf8'));
+        const writerValue: unknown = resolved.writerType.fromString(body.toString('utf8'));
         return readThroughResolver(resolved, resolved.writerType.toBuffer(writerValue));
       }
       return readThroughResolver(resolved, body);

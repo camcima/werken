@@ -39,6 +39,7 @@ function incoming(type: string): IncomingMessage {
 
 const listenReady = (transport: WerkenPubSubTransport) =>
   new Promise<void>((resolve, reject) =>
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
     transport.listen((error?: unknown) => (error ? reject(error) : resolve())),
   );
 
@@ -50,7 +51,7 @@ async function deliver(patterns: Record<string, string>, type: string) {
   const transport = new WerkenPubSubTransport({
     projectId: 'p',
     subscription: 's',
-    createClient: () => client as never,
+    createClient: () => client,
   });
   for (const [pattern, name] of Object.entries(patterns)) {
     transport.addHandler(pattern, (() => void calls.push(name)) as never, true);
@@ -121,7 +122,7 @@ describe('bootstrap failures', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     transport.addHandler('com.example.thing.v1', (() => {}) as never, true);
     transport.addHandler('com.example.thing.v1', (() => {}) as never, true);
@@ -134,7 +135,7 @@ describe('bootstrap failures', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     transport.addHandler('com.*.thing', (() => {}) as never, true);
 

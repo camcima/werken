@@ -2,7 +2,7 @@ import { Encodings, PubSub, SchemaTypes } from '@google-cloud/pubsub';
 import avro from 'avsc';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createEventPublisher, WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
-import type { CloudEventContext, PubSubClientLike } from '@werken/nestjs-google-pubsub';
+import type { CloudEventContext } from '@werken/nestjs-google-pubsub';
 import { skipUnlessAvailable } from '@werken/test-support';
 import { resetPubSubFixtures, tidyPubSubFixtures } from '@werken/test-support/pubsub';
 
@@ -70,7 +70,7 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
     function publisher(overrides: Record<string, unknown> = {}) {
       return createEventPublisher({
         source: 'https://example.test/publisher',
-        client: pubsub as unknown as PubSubClientLike,
+        client: pubsub,
         topicResolver: () => topicId,
         ...overrides,
       });
@@ -82,7 +82,7 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
       transport = new WerkenPubSubTransport({
         projectId: PROJECT,
         subscription: subscriptionId,
-        createClient: () => new PubSub({ projectId: PROJECT }) as unknown as PubSubClientLike,
+        createClient: () => new PubSub({ projectId: PROJECT }),
       });
       transport.addHandler(
         TYPE,
@@ -90,6 +90,7 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
         true,
       );
       await new Promise<void>((resolve, reject) => {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
         transport!.listen((error?: unknown) => (error ? reject(error) : resolve()));
       });
 

@@ -212,6 +212,7 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     this.maxEntries = maxEntries ?? Number.POSITIVE_INFINITY;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async tryRecord(key: IdempotencyKey, ttlMs: number): Promise<boolean> {
     const id = idempotencyKeyToString(key);
     if (this.isLive(id)) return false;
@@ -227,6 +228,7 @@ export class InMemoryIdempotencyStore implements IdempotencyStore {
     return true;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async has(key: IdempotencyKey): Promise<boolean> {
     return this.isLive(idempotencyKeyToString(key));
   }
@@ -283,10 +285,12 @@ export class NoopIdempotencyStore implements IdempotencyStore {
     );
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async tryRecord(): Promise<boolean> {
     return true;
   }
 
+  // oxlint-disable-next-line typescript/require-await -- async keeps the IdempotencyStore contract: a throw becomes a rejection
   async has(): Promise<boolean> {
     return false;
   }

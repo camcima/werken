@@ -23,6 +23,7 @@ const READER = avro.Type.forSchema(WRITER as avro.Schema);
 
 const listenReady = (transport: WerkenPubSubTransport) =>
   new Promise<void>((resolve, reject) =>
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
     transport.listen((error?: unknown) => (error ? reject(error) : resolve())),
   );
 
@@ -117,6 +118,7 @@ describe('schema cache metric', () => {
     subscription.emit('message', schemaMessage('e2'));
     await settle();
 
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- the metric reader types point attributes as `any`
     const byResult = Object.fromEntries(
       (await schemaCachePoints()).map((p) => [p.attributes.result, p.value]),
     );

@@ -4,6 +4,7 @@ import { DispatchShipment, ShipmentLookup } from './domain/ports.js';
 
 /** Stand-ins so the example runs on its own; a real service binds these to real adapters. */
 class InMemoryShipmentLookup extends ShipmentLookup {
+  // oxlint-disable-next-line typescript/require-await -- implements the async ShipmentLookup port
   async find(id: string) {
     return typeof id === 'string' && id.startsWith('known-')
       ? { id, destination: 'warehouse-3' }
@@ -12,6 +13,7 @@ class InMemoryShipmentLookup extends ShipmentLookup {
 }
 
 class LoggingDispatchShipment extends DispatchShipment {
+  // oxlint-disable-next-line typescript/require-await -- implements the async DispatchShipment port
   async execute(command: { shipment: { id: string }; carrier: string }) {
     // Quoted and escaped, because both values come from the message body: a raw line break in one
     // would let a producer forge whole log lines.

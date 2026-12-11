@@ -143,6 +143,7 @@ export async function createWerkenTestHarness(
   const client: PubSubClientLike = {
     subscription: () => subscription,
     topic: () => ({
+      // oxlint-disable-next-line typescript/require-await -- PubSubClientLike.publishMessage must return a promise
       publishMessage: async (published) => {
         const body = published.data.toString('utf8');
         const key = correlationKey(published.attributes, body);

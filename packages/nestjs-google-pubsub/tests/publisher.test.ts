@@ -277,7 +277,7 @@ describe('topic resolution', () => {
     ['whitespace', () => '  '],
   ])('fails clearly when the resolver returns %s', async (_label, topicResolver) => {
     const { publisher } = publisherWith({
-      topicResolver: topicResolver as (type: string) => string | undefined,
+      topicResolver: topicResolver,
     });
 
     await expect(publisher.publish({ type: 'constructor', data: {} })).rejects.toThrow(

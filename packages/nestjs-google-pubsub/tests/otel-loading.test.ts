@@ -27,7 +27,7 @@ function fakeClient(): PubSubClientLike {
     topic: () => ({ publishMessage: async () => 'msg-1' }),
     subscription: vi.fn(),
     close: async () => {},
-  } as unknown as PubSubClientLike;
+  };
 }
 
 describe('optional OpenTelemetry loading', () => {
@@ -62,7 +62,7 @@ describe('optional OpenTelemetry loading', () => {
         }),
         subscription: vi.fn(),
         close: async () => {},
-      } as unknown as PubSubClientLike,
+      },
       topicResolver: (type) => type.replaceAll('.', '-'),
     });
 

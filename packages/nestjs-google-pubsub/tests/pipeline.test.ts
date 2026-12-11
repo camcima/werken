@@ -210,6 +210,7 @@ describe('malformed input', () => {
   test('nacks when a handler throws a non-Error value', async () => {
     const outcome = await pipelineWith({
       [TYPE]: () => {
+        // oxlint-disable-next-line typescript/only-throw-error -- deliberately non-Error: proves the pipeline nacks a handler that throws a bare string
         throw 'just a string';
       },
     }).handle(message());

@@ -67,7 +67,7 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))('SIGTERM 
     child.stdout.on('data', (chunk: Buffer) => {
       for (const line of chunk.toString().split('\n').filter(Boolean)) {
         try {
-          events.push(JSON.parse(line));
+          events.push(JSON.parse(line) as Record<string, unknown>);
         } catch {
           /* ignore non-JSON diagnostics */
         }

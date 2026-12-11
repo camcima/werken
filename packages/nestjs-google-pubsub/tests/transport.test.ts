@@ -17,6 +17,7 @@ function withAHandler(transport: WerkenPubSubTransport): WerkenPubSubTransport {
 /** listen() completes asynchronously — the callback is how Nest learns the transport is ready. */
 const listenReady = (transport: WerkenPubSubTransport) =>
   new Promise<void>((resolve, reject) =>
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
     withAHandler(transport).listen((error?: unknown) => (error ? reject(error) : resolve())),
   );
 

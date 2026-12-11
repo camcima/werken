@@ -33,6 +33,7 @@ transport.addHandler(
 );
 
 await new Promise((resolve, reject) => {
+  // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
   transport.listen((error) => (error ? reject(error) : resolve()));
 });
 say('listening');

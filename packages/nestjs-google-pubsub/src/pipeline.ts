@@ -443,6 +443,7 @@ async function settle(result: unknown): Promise<void> {
 
   await new Promise<void>((resolve, reject) => {
     result.subscribe({
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the observable's error unchanged
       error: (error: unknown) => reject(error),
       complete: () => resolve(),
     });

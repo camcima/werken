@@ -55,7 +55,7 @@ describe('eventLogFields', () => {
 describe('withEventFields', () => {
   test('appends the fields as parseable JSON', () => {
     const line = withEventFields('werken: something happened', message());
-    const json = JSON.parse(line.slice(line.indexOf('{')));
+    const json = JSON.parse(line.slice(line.indexOf('{'))) as Record<string, unknown>;
 
     expect(line).toMatch(/^werken: something happened /);
     expect(json.ceType).toBe('com.example.thing.happened.v1');
@@ -97,7 +97,7 @@ describe('withEventFields', () => {
     );
 
     expect(line).not.toMatch(/[\p{Cc}\u2028\u2029]/u);
-    const json = JSON.parse(line.slice(line.indexOf('{')));
+    const json = JSON.parse(line.slice(line.indexOf('{'))) as Record<string, unknown>;
     expect(json.ceType).toBe(hostile);
     expect(json.ceId).toBe(`id-${hostile}`);
   });

@@ -22,6 +22,7 @@ function withAHandler(transport: WerkenPubSubTransport): WerkenPubSubTransport {
 /** listen() completes asynchronously — the callback is how Nest learns the transport is ready. */
 const listenReady = (transport: WerkenPubSubTransport) =>
   new Promise<void>((resolve, reject) =>
+    // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
     withAHandler(transport).listen((error?: unknown) => (error ? reject(error) : resolve())),
   );
 
@@ -62,7 +63,7 @@ describe('PubSubDeadLetterPublisher', () => {
   test('publishes the original body to the configured topic', async () => {
     const { topic, published } = fakeTopic();
     const client = { topic: vi.fn(() => topic), subscription: vi.fn(), close: vi.fn() };
-    const publisher = new PubSubDeadLetterPublisher(client as never, 'dead-letters');
+    const publisher = new PubSubDeadLetterPublisher(client, 'dead-letters');
 
     const message = incoming();
     await publisher.publish({
@@ -81,7 +82,7 @@ describe('PubSubDeadLetterPublisher', () => {
   test('preserves the original attributes and adds provenance', async () => {
     const { topic, published } = fakeTopic();
     const client = { topic: vi.fn(() => topic), subscription: vi.fn(), close: vi.fn() };
-    const publisher = new PubSubDeadLetterPublisher(client as never, 'dead-letters');
+    const publisher = new PubSubDeadLetterPublisher(client, 'dead-letters');
 
     await publisher.publish({
       message: incoming(),
@@ -129,7 +130,7 @@ describe('transport integration with dead-lettering', () => {
       projectId: 'p',
       subscription: 's',
       deadLetterTopic: 'dead-letters',
-      createClient: () => client as never,
+      createClient: () => client,
     });
     transport.addHandler(
       TYPE,
@@ -158,7 +159,7 @@ describe('transport integration with dead-lettering', () => {
       projectId: 'p',
       subscription: 's',
       deadLetterTopic: 'dead-letters',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listenReady(transport);
@@ -178,7 +179,7 @@ describe('transport integration with dead-lettering', () => {
     const transport = new WerkenPubSubTransport({
       projectId: 'p',
       subscription: 's',
-      createClient: () => client as never,
+      createClient: () => client,
     });
 
     await listenReady(transport);

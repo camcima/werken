@@ -3,7 +3,6 @@ import avro from 'avsc';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { toPubSubAttributes } from '@werken/cloudevents';
 import { WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
-import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
 import { skipUnlessAvailable } from '@werken/test-support';
 import { resetPubSubFixtures, tidyPubSubFixtures } from '@werken/test-support/pubsub';
 
@@ -66,11 +65,12 @@ describe.skipIf(skipUnlessAvailable('PUBSUB_EMULATOR_HOST', EMULATOR))(
         projectId: PROJECT,
         subscription: subscriptionId,
         schemaRegistry: { readerTypeFor: () => READER },
-        createClient: () => new PubSub({ projectId: PROJECT }) as unknown as PubSubClientLike,
+        createClient: () => new PubSub({ projectId: PROJECT }),
       });
       transport.addHandler(TYPE, ((data: unknown) => void received.push(data)) as never, true);
 
       await new Promise<void>((resolve, reject) => {
+        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- forwards the callback's `unknown` error unchanged
         transport.listen((error?: unknown) => (error ? reject(error) : resolve()));
       });
 

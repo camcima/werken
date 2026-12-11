@@ -1,6 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createEventPublisher } from '@werken/nestjs-google-pubsub';
-import type { PubSubClientLike } from '@werken/nestjs-google-pubsub';
 
 /**
  * The branch the optional OpenTelemetry cache exists for: the package is not installed. It is a
@@ -28,7 +27,7 @@ describe('optional OpenTelemetry loading, package absent', () => {
         topic: () => ({ publishMessage: async () => 'msg-1' }),
         subscription: vi.fn(),
         close: async () => {},
-      } as unknown as PubSubClientLike,
+      },
       topicResolver: (type) => type.replaceAll('.', '-'),
     });
 
