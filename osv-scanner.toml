@@ -1,18 +1,22 @@
-# osv-scanner runs against pnpm-lock.yaml. Unlike duraflows, this repo DOES ship real third-party
-# runtime dependencies to consumers: `avsc` (@werken/avro-codec) and `pg`/`kysely`
-# (@werken/idempotency-postgres). `@google-cloud/pubsub`, `@nestjs/*` and `@opentelemetry/api` are
-# peerDependencies and so belong to the consumer's tree.
+# This repo ships real third-party runtime dependencies to consumers:
+# `avsc` and `uuidv7` (@werken/nestjs-google-pubsub). `@google-cloud/pubsub`, `@nestjs/*` and
+# `@opentelemetry/api` are peerDependencies and so belong to the consumer's tree. Advisories
+# against runtime dependencies must never be suppressed.
 #
-# Because this library sits under every event consumer in the company, advisories against those
-# runtime deps must NOT be suppressed — a blanket `ecosystem = "npm"` ignore (as used in duraflows,
-# where the runtime tree is a single first-party leaf) would be wrong here.
+# OSV-Scanner checks the whole pnpm lockfile, dev dependencies included: it
+# cannot classify pnpm transitive dev dependencies as "dev", so dev-tooling
+# advisories surface as CI failures. The scan is blocking (no continue-on-error)
+# so the tooling that runs on every push stays patched, and advisories against
+# runtime dependencies must never be suppressed.
 #
-# The known pain point is that osv-scanner cannot classify pnpm (lockfileVersion 9) TRANSITIVE dev
-# dependencies as "dev", so dev-tooling advisories surface as CI failures despite never reaching
-# consumers. Handle those by adding narrow, dated, per-advisory ignores below rather than by
-# ignoring the ecosystem wholesale.
+# Policy: only per-advisory [[IgnoredVulns]] entries, each with `id`,
+# `ignoreUntil` (at most 90 days out) and `reason`. No ecosystem-wide or
+# `group` ignores, and no [[PackageOverrides]] without a `name`. A named
+# [[PackageOverrides]] is allowed only for dev-only tooling, with a reason.
+#
+# When an advisory has been reviewed and cannot be fixed yet, ignore it by ID:
 #
 # [[IgnoredVulns]]
 # id = "GHSA-xxxx-xxxx-xxxx"
-# ignoreUntil = 2026-12-31
-# reason = "dev-only transitive (vite -> ...); not reachable from published packages"
+# ignoreUntil = 2027-02-28
+# reason = "dev-only via <chain>; fix only in <version>, which <dependent> cannot take yet"

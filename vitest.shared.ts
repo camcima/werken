@@ -50,7 +50,7 @@ export const shared = {
     provider: "v8" as const,
     include: ["packages/*/src/**/*.ts"],
     exclude: ["packages/*/src/index.ts", "packages/*/src/**/types.ts"],
-    reporter: ["text", "text-summary", "html", "json"],
+    reporter: ["text", "text-summary", "html", "json", "lcov"],
     reportsDirectory: "coverage",
   },
 };

@@ -98,6 +98,10 @@ const config: KnipConfig = {
    * peer dependencies the suites exercise; removing any one breaks the build immediately.
    */
   ignoreDependencies: [
+    // Run by scripts/verify-pack.mjs, which resolves them as commands on PATH (not imported), so
+    // Knip cannot see the use.
+    "@arethetypeswrong/cli",
+    "publint",
     "@google-cloud/pubsub",
     "@nestjs/common",
     "@nestjs/core",
