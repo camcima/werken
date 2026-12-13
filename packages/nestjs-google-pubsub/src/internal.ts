@@ -30,3 +30,9 @@ export {
   resolvePushOptions,
   toSubscriberOptions,
 } from './options.js';
+export {
+  decodePushRequest,
+  PushFormatError,
+  PUSH_METADATA_HEADERS,
+  shortSubscriptionName,
+} from './push/decode.js';
