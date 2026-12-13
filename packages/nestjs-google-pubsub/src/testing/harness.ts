@@ -7,7 +7,7 @@ import { toPubSubAttributes } from '@werken/cloudevents';
 import { WerkenPubSubTransport } from '../transport.js';
 import { InMemoryIdempotencyStore } from '../idempotency.js';
 import { useWerkenPush } from '../push/mount.js';
-import { PUSH_METADATA_HEADERS } from '../push/decode.js';
+import { PUSH_ATTRIBUTE_HEADER, PUSH_METADATA_HEADERS } from '../push/decode.js';
 import type { PushFormat } from '../push/decode.js';
 import type { DeliveryMode, WerkenTransportOptions } from '../options.js';
 import type { PubSubClientLike, SubscriptionLike } from '../options.js';
@@ -164,9 +164,6 @@ interface PushMetadata {
   readonly orderingKey: string;
 }
 
-/** The attribute namespaces the unwrapped decoder reads back from headers. */
-const ATTRIBUTE_HEADER = /^(?:ce-|googclient_)/;
-
 /**
  * Builds the HTTP request Pub/Sub would send for one message, in the shapes the decoder's tests pin.
  *
@@ -192,7 +189,7 @@ function toPushRequest(
       [PUSH_METADATA_HEADERS.publishTime, extra.publishTime.toISOString()],
       [PUSH_METADATA_HEADERS.subscription, PUSH_SUBSCRIPTION],
       [PUSH_METADATA_HEADERS.deliveryAttempt, String(extra.deliveryAttempt)],
-      ...Object.entries(attributes).filter(([name]) => ATTRIBUTE_HEADER.test(name)),
+      ...Object.entries(attributes).filter(([name]) => PUSH_ATTRIBUTE_HEADER.test(name)),
     ];
     if (extra.orderingKey !== '')
       entries.push([PUSH_METADATA_HEADERS.orderingKey, extra.orderingKey]);
@@ -341,7 +338,9 @@ export async function createWerkenTestHarness(
       // The production bootstrap, step for step: a hybrid app with the transport connected, the
       // route mounted before listen() (any later and Nest's not-found handler answers every push
       // 404), and a real server, so each request crosses the same HTTP stack Pub/Sub's would.
-      const http = moduleRef.createNestApplication({ logger: false });
+      // No logger option, as in pull: Nest applies one through the static Logger, process-wide, so
+      // it would change what every later harness logs and make log assertions depend on the mode.
+      const http = moduleRef.createNestApplication();
       app = http;
       http.connectMicroservice({ strategy: transport });
       useWerkenPush(http, transport);

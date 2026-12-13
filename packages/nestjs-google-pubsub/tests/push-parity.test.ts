@@ -9,9 +9,10 @@ import {
 } from '@opentelemetry/sdk-trace-base';
 import { Controller, Injectable, Module } from '@nestjs/common';
 import { Ctx, EventPattern, Payload } from '@nestjs/microservices';
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createWerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
 import { TerminalEventError } from '@werken/nestjs-google-pubsub';
+import { DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS } from '@werken/nestjs-google-pubsub/internal';
 import type { CloudEventContext, PushFormat } from '@werken/nestjs-google-pubsub';
 import type { WerkenTestHarness } from '@werken/nestjs-google-pubsub/testing';
 
@@ -30,6 +31,9 @@ const TYPE = 'com.example.thing.happened.v1';
 // Fixed, so ce-time and the publish time agree across modes and the records can be deep-compared.
 const NOW = new Date('2026-12-13T10:00:00.123Z');
 
+/** What a `{ hold: true }` payload's handler waits on, so a test can keep it in flight. */
+let held: Promise<void> = Promise.resolve();
+
 @Injectable()
 class ThingStore {
   readonly saved: Array<{ data: unknown; ctx: CloudEventContext }> = [];
@@ -45,6 +49,7 @@ class ThingConsumer {
   @EventPattern(TYPE)
   onThingHappened(@Payload() data: unknown, @Ctx() ctx: CloudEventContext) {
     this.store.save(data, ctx);
+    if ((data as { hold?: boolean }).hold) return held;
     if ((data as { explode?: boolean }).explode) throw new Error('transient');
     if ((data as { terminal?: boolean }).terminal)
       throw new TerminalEventError('will never resolve');
@@ -98,11 +103,17 @@ const SCENARIOS: readonly Scenario[] = [
         },
       ),
   ],
-  // Unwrapped carries attributes as HTTP headers, which are bytes; Pub/Sub sends them as UTF-8 and
-  // the decoder reads them back as such, so a non-ASCII value must survive the round trip intact.
+  // Unwrapped carries attributes and the ordering key as HTTP headers, which are bytes; Pub/Sub
+  // sends them as UTF-8 and the decoder reads them back as such, so a non-ASCII value must survive
+  // the round trip intact.
   [
-    'a non-ASCII subject',
-    (h) => h.emit(TYPE, { city: 'Zürich' }, { id: 'utf8-1', subject: 'Zürich €' }),
+    'a non-ASCII subject and ordering key',
+    (h) =>
+      h.emit(
+        TYPE,
+        { city: 'Zürich' },
+        { id: 'utf8-1', subject: 'Zürich €', orderingKey: 'Straße-€' },
+      ),
   ],
 ];
 
@@ -151,9 +162,10 @@ const EXPECTED: Record<string, (r: ScenarioRecord) => void> = {
     expect({ ...ctx.extensions }).toEqual({ tenant: 't1' });
     expect(ctx.subscription).toBe('werken-harness-subscription');
   },
-  'a non-ASCII subject': (r) => {
+  'a non-ASCII subject and ordering key': (r) => {
     expect(r.calls).toHaveLength(1);
     expect(r.calls[0].ctx.subject).toBe('Zürich €');
+    expect(r.calls[0].ctx.orderingKey).toBe('Straße-€');
     expect(r.calls[0].data).toEqual({ city: 'Zürich' });
   },
 };
@@ -248,7 +260,7 @@ test('modes are indistinguishable to handlers', () => {
     const push = records.get(modeName(mode));
     expect(push?.size, modeName(mode)).toBe(SCENARIOS.length);
     for (const [name] of SCENARIOS) {
-      expect(push?.get(name), `${modeName(mode)}: ${name}`).toEqual(pull?.get(name));
+      expect(push?.get(name), `${modeName(mode)}: ${name}`).toStrictEqual(pull?.get(name));
     }
   }
 });
@@ -343,4 +355,38 @@ describe('harness delivery selection', () => {
       expect(harness.deadLettered.map((r) => r.stage)).toEqual(['envelope']);
     },
   );
+});
+
+describe('drain in push mode', () => {
+  let harness: WerkenTestHarness | undefined;
+  let release: () => void = () => {};
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    release();
+    await harness?.close();
+    harness = undefined;
+  });
+
+  // The harness does not expose the drain timeout, so the clock is advanced past the default
+  // instead. Faked only once the request is in the handler, and only setTimeout, so the HTTP
+  // exchange itself runs on real time.
+  test('a request still running at the drain timeout is answered 503 and filed as nacked', async () => {
+    held = new Promise<void>((resolve) => (release = resolve));
+    harness = await createWerkenTestHarness({ module: WorkerModule, delivery: 'push' });
+    const store = harness.get<ThingStore>(ThingStore);
+
+    const emitted = harness.emit(TYPE, { hold: true }, { id: 'held-1' });
+    await vi.waitFor(() => expect(store.saved).toHaveLength(1));
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const drained = harness.drain();
+    await vi.advanceTimersByTimeAsync(DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS);
+    vi.useRealTimers();
+    await drained;
+    await emitted;
+
+    expect(harness.nacked.map((r) => [r.id, r.status])).toEqual([['held-1', 503]]);
+    expect(harness.acked).toEqual([]);
+  });
 });

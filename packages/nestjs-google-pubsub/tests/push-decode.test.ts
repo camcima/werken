@@ -173,6 +173,16 @@ describe('decodePushRequest, unwrapped', () => {
     expect(delivery.attributes['ce-subject']).toBe('Zürich');
   });
 
+  // The ordering key is producer-chosen too, and reaches the header as the same UTF-8 bytes. Read
+  // raw, `Zürich €` would arrive as mojibake and no longer match the key the producer ordered by.
+  test('re-decodes a latin1 ordering key header as UTF-8', () => {
+    const delivery = decodePushRequest({
+      headers: { ...headers(), [H.orderingKey]: Buffer.from('Zürich €').toString('latin1') },
+      body: Buffer.from('x'),
+    });
+    expect(delivery.orderingKey).toBe('Zürich €');
+  });
+
   test('ignores a non-numeric delivery attempt', () => {
     const delivery = decodePushRequest({
       headers: { ...headers(), [H.deliveryAttempt]: 'abc' },

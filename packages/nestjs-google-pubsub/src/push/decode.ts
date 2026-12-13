@@ -63,8 +63,11 @@ const JSON_CONTENT_TYPE = /^application\/(?:[\w.+-]+\+)?json\s*(?:;|$)/i;
  * Anything outside the schema and CloudEvents namespaces is transport noise (`authorization`,
  * `user-agent`, trace headers). Copying it into the attributes would let a caller-set header
  * impersonate a message attribute, and would leak credentials into handler context.
+ *
+ * Exported so the test harness sends exactly the headers this reads; a copy there could drift and
+ * test a format the decoder no longer accepts.
  */
-const ATTRIBUTE_HEADER = /^(?:ce-|googclient_)/;
+export const PUSH_ATTRIBUTE_HEADER = /^(?:ce-|googclient_)/;
 
 /**
  * Turns a push HTTP request into a `PushDelivery`.
@@ -93,12 +96,10 @@ export function shortSubscriptionName(subscription: string): string {
 function decodeUnwrapped({ headers, body }: PushHttpRequest): PushDelivery {
   const attributes: Record<string, string> = {};
   for (const [name, value] of Object.entries(headers)) {
-    if (!ATTRIBUTE_HEADER.test(name) || value === undefined) continue;
-    // Node exposes header bytes as latin1; Pub/Sub sends attribute values as UTF-8, so a value
-    // such as `Zürich` would arrive as mojibake and no longer match what was published.
+    if (!PUSH_ATTRIBUTE_HEADER.test(name) || value === undefined) continue;
     const raw = Array.isArray(value) ? value.join(', ') : value;
     Object.defineProperty(attributes, name, {
-      value: Buffer.from(raw, 'latin1').toString('utf8'),
+      value: fromLatin1(raw),
       enumerable: true,
       writable: true,
       configurable: true,
@@ -119,8 +120,17 @@ function decodeUnwrapped({ headers, body }: PushHttpRequest): PushDelivery {
     publishTime,
     subscription: header(headers, PUSH_METADATA_HEADERS.subscription) || undefined,
     deliveryAttempt: parseAttempt(header(headers, PUSH_METADATA_HEADERS.deliveryAttempt)),
-    orderingKey: header(headers, PUSH_METADATA_HEADERS.orderingKey) || undefined,
+    // Producer-chosen like an attribute, so it can be non-ASCII and needs the same re-decoding.
+    orderingKey: fromLatin1(header(headers, PUSH_METADATA_HEADERS.orderingKey) ?? '') || undefined,
   };
+}
+
+/**
+ * Node exposes header bytes as latin1; Pub/Sub sends producer-chosen values as UTF-8, so a value
+ * such as `Zürich` would arrive as mojibake and no longer match what was published.
+ */
+function fromLatin1(value: string): string {
+  return Buffer.from(value, 'latin1').toString('utf8');
 }
 
 function decodeWrapped(body: Buffer): PushDelivery {

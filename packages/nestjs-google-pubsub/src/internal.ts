@@ -25,6 +25,7 @@ export { applyResourcePrefix, assertResourcePrefixSafe } from './resource-name.j
 export { eventLogFields, withEventFields } from './logging.js';
 export {
   DEFAULT_PUSH_PATH,
+  DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS,
   assertValidOptions,
   resolveDelivery,
   resolvePushOptions,
