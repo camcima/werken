@@ -1,0 +1,34 @@
+examples/push-infrastructure/README.md
+  s_765a0758d302aa::t_79dc5deb4a007d 16-17
+  s_765a0758d302aa::t_22a4a48ccfe4f1 14-15,21-24
+  s_803e64adcbb5f5::t_1432e824c0c6f0 25
+README.md
+  s_765a0758d302aa::t_77ab70694dd827 434,464-493,529-555
+  s_765a0758d302aa::t_1f0d75272a76ba 451-453
+examples/push-infrastructure/main.tf
+  s_765a0758d302aa::t_22a4a48ccfe4f1 98-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ee333a7e08b05d22760aa71085bf11e24cff300",
+  "prompts": {},
+  "sessions": {
+    "s_765a0758d302aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19a2026f-bcf8-4068-9637-120b61748501",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    },
+    "s_803e64adcbb5f5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6cd90c66-0fbe-452e-a1fc-fb81b86128a5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
