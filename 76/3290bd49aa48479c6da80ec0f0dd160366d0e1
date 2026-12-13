@@ -1,0 +1,37 @@
+packages/nestjs-google-pubsub/package.json
+  s_765a0758d302aa::t_9c49d0f1286cb7 79-80,88-89
+  s_765a0758d302aa::t_807bd0673793b1 90
+packages/nestjs-google-pubsub/src/internal.ts
+  s_765a0758d302aa::t_a5b7ae08ada46f 39-40
+packages/nestjs-google-pubsub/tests/push-auth.test.ts
+  s_765a0758d302aa::t_c7ba8b5d01a4f3 1-92
+packages/nestjs-google-pubsub/src/push/auth.ts
+  s_765a0758d302aa::t_fc5ed80eba9dcd 14-63,65-82
+  s_765a0758d302aa::t_0974928ab02bcf 64
+package.json
+  s_765a0758d302aa::t_9c49d0f1286cb7 47
+packages/nestjs-google-pubsub/src/push/google-verifier.ts
+  s_765a0758d302aa::t_765f7171d8c5ac 1-55
+packages/nestjs-google-pubsub/tests/push-google-verifier.test.ts
+  s_765a0758d302aa::t_8ed1f316d3b1a6 1-72
+knip.ts
+  s_765a0758d302aa::t_272304542ad800 17-22
+pnpm-lock.yaml
+  s_765a0758d302aa::t_1c35763a01808d 74-76,208-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "763290bd49aa48479c6da80ec0f0dd160366d0e1",
+  "prompts": {},
+  "sessions": {
+    "s_765a0758d302aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19a2026f-bcf8-4068-9637-120b61748501",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
