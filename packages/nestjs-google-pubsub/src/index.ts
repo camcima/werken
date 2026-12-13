@@ -16,6 +16,7 @@
 // ---------------------------------------------------------------------------
 
 export { WerkenPubSubTransport } from './transport.js';
+export { useWerkenPush } from './push/mount.js';
 export type { WerkenTransportEvents, WerkenTransportStatus } from './transport.js';
 export type { CloudEventContext, IncomingMessage } from './types.js';
 export type { EventHandler, Outcome, RejectionPolicy, ValidationOptions } from './pipeline.js';

@@ -16,7 +16,11 @@ export type PushRequestHandler = (
   next?: (error?: unknown) => void,
 ) => void;
 
-type PushIngressState = 'disabled' | 'starting' | 'ready' | 'draining';
+/**
+ * `disabled` is pull mode, where the mounted route must behave as if it were not there. `starting`
+ * and `draining` answer 503 so Pub/Sub retries against another instance.
+ */
+export type PushIngressState = 'disabled' | 'starting' | 'ready' | 'draining';
 
 export interface PushHandlerDeps {
   readonly path: string;
@@ -53,6 +57,7 @@ type Reject = (status: number, reason: string, headers?: Record<string, string>)
 
 export function createPushRequestHandler(deps: PushHandlerDeps): PushRequestHandler {
   const { logger } = deps;
+  let lateMountLogged = false;
 
   const handle = async (
     req: IncomingMessage,
@@ -86,11 +91,28 @@ export function createPushRequestHandler(deps: PushHandlerDeps): PushRequestHand
     const pathname = rawUrl.split(/[?#]/, 1)[0];
     if (pathname !== deps.path) return notHandled();
 
-    if (req.method !== 'POST') return respond(405, { allow: 'POST' });
-
+    // Before the method check: in pull mode the route must be indistinguishable from no route, so
+    // a GET has to reach whatever the app would otherwise answer, not a 405 from a handler that is off.
     const state = deps.state();
     if (state === 'disabled') return notHandled();
+
+    if (req.method !== 'POST') return respond(405, { allow: 'POST' });
     if (state !== 'ready') return reject(503, 'not-ready');
+
+    // Something upstream already consumed the body, which is what happens when the route is mounted
+    // behind a body parser. Waiting for 'end' would then hang until Pub/Sub's deadline, so answer
+    // now; logged once per handler, because every delivery would hit it and the fix is the same.
+    if (req.readableEnded || (req as { body?: unknown }).body !== undefined) {
+      if (!lateMountLogged) {
+        lateMountLogged = true;
+        logger.error(
+          'werken: the push request body was already read by other middleware — ' +
+            'useWerkenPush must be called before app.init()/listen(), so the route runs ahead of ' +
+            'the JSON body parser',
+        );
+      }
+      return reject(500, 'body-already-read');
+    }
 
     // Authentication comes before the body is touched: an unauthenticated caller must not be able
     // to make this process buffer megabytes, or learn the size limit from a 413.

@@ -176,6 +176,17 @@ describe('request checks', () => {
     expect(response.headers.get('allow')).toBe('POST');
   });
 
+  // Pull mode mounts the same route, and there it must behave exactly like no route at all: a GET
+  // reaches whatever the app would otherwise have answered, not a 405 from a handler that is off.
+  test('disabled falls through for a GET too, before the method check', async () => {
+    const withNext = await start(makeDeps({ state: () => 'disabled' }).deps, { next: true });
+    expect((await fetch(`${withNext.url}${PATH}`)).status).toBe(299);
+    expect(withNext.next).toHaveBeenCalledOnce();
+
+    const bare = await start(makeDeps({ state: () => 'disabled' }).deps);
+    expect((await fetch(`${bare.url}${PATH}`)).status).toBe(404);
+  });
+
   test('disabled falls through, starting and draining are 503', async () => {
     const disabled = await start(makeDeps({ state: () => 'disabled' }).deps, { next: true });
     expect((await post(disabled.url)).status).toBe(299);
