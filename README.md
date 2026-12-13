@@ -431,7 +431,7 @@ idempotency marker is still recorded, so the redelivery is acked as a duplicate.
 up mid-handler changes nothing: the handler completes and the marker is recorded.
 
 Each delivery logs one `info` line (`messageId`, `ceType`, `subscription`, `deliveryAttempt`,
-`status`, `outcome`, `durationMs`). Rejections log a warning with a fixed reason code. The
+`status`, `outcome`, `durationMs`). Most rejections log a warning with a fixed reason code. The
 `Authorization` header, the token and request headers are never logged.
 
 ### Authentication
@@ -448,7 +448,9 @@ is loaded at startup, so a missing install fails startup rather than the first r
 > **Without `push.auth.audience`, in-app verification is off.** Werken logs a warning at startup and
 > the route is protected only by Cloud Run IAM. If the service is ever deployed with unauthenticated
 > access, anyone can post events to it. In production, set both `push.auth.audience` and
-> `push.auth.allowedServiceAccounts`.
+> `push.auth.allowedServiceAccounts`. A `push.auth` block that sets `allowedServiceAccounts` or
+> `verifier` without an `audience` fails startup; to turn verification off, omit `push.auth` or set
+> `enabled: false`.
 
 The route is mounted ahead of Nest's guards, interceptors and global prefix, so a global
 authentication guard (an Entra ID JWT guard, say) neither rejects Pub/Sub nor sees the request, and
@@ -459,8 +461,36 @@ authentication guard (an Entra ID JWT guard, say) neither rejects Pub/Sub nor se
 - **Request-based billing, minimum instances 0.**
 - **Invoker for the push service account only.** No other principal gets `roles/run.invoker`.
 - **Concurrency and max instances are the only flow control.** Werken adds no queue in push mode.
-- **`push.handlerTimeoutMs` below the subscription's ack deadline**, so Werken answers 500 before
-  Pub/Sub gives up on the request and redelivers anyway.
+- **Subscription ack deadline above `push.handlerTimeoutMs`.** Pub/Sub's default push ack deadline
+  is 10 seconds, below the 60 second `handlerTimeoutMs` default. Left there, Pub/Sub gives up on a
+  request after 10 seconds and redelivers while the first handler is still running. Set the
+  subscription's `--ack-deadline` (600 seconds at most) above `handlerTimeoutMs`, so Werken answers
+  500 before Pub/Sub stops waiting. Werken refuses a `handlerTimeoutMs` above 600000.
+- **Cloud Run request timeout above `push.handlerTimeoutMs`.** Otherwise Cloud Run cuts the request
+  off first, and the failure Pub/Sub sees has no Werken log line to explain it.
+- **Memory for the largest message, times concurrency.** A large message peaks at a few times
+  `maxBodyBytes` per concurrent request, because the raw body, the parsed envelope and the decoded
+  data are held at once. Size memory for that times `--concurrency`, or lower `maxBodyBytes` if
+  your messages are smaller.
+
+```bash
+gcloud run deploy shipment-worker --image "$IMAGE" --region europe-west1 \
+  --no-allow-unauthenticated \
+  --cpu-throttling \
+  --min-instances 0 \
+  --concurrency 10 \
+  --max-instances 5 \
+  --timeout 120 \
+  --memory 1Gi \
+  --set-env-vars WERKEN_DELIVERY=push
+```
+
+`--cpu-throttling` is request-based billing. `gcloud run services update` takes the same flags for an
+existing service. Concurrency times max instances is the most deliveries that run at once.
+
+With in-app auth off, the `subscription` metric label and the span name come from the request body,
+so whoever can reach the route chooses them. Cloud Run IAM keeps that to Pub/Sub; enabling in-app
+auth or setting `push.allowedSubscriptions` bounds it in the application as well.
 
 [`examples/push-infrastructure`](examples/push-infrastructure) has Terraform and the equivalent
 `gcloud` commands.
@@ -496,12 +526,33 @@ late, or at shutdown. Logs go through Nest's `Logger` and are not part of this f
 
 ### Shutdown in a hybrid app
 
-On SIGTERM the transport answers new pushes 503 and waits for in-flight handlers, up to
-`shutdownDrainTimeoutMs`. But Nest's `app.close()` runs `onModuleDestroy` hooks, then closes the HTTP
-server, and only then closes connected microservices. So in a hybrid app your providers are destroyed
-before the transport drains. Closing the HTTP server does wait for in-flight push responses, which
-`handlerTimeoutMs` bounds, but a handler still running when `onModuleDestroy` fires may find its
-database pool closed. Keep teardown in `onApplicationShutdown`, or make it tolerate late calls.
+On SIGTERM, `enableShutdownHooks` calls `app.close()`, which works in this order:
+
+1. **`onModuleDestroy` hooks run.** Your providers are torn down first, so a handler still running
+   may find its database pool closed. Keep teardown in `onApplicationShutdown`, or make it tolerate
+   late calls.
+2. **The HTTP server closes.** It refuses new connections at once and waits for in-flight push
+   requests, which `handlerTimeoutMs` bounds. Each connection that had a request in flight then sits
+   out its keep-alive idle time (Node's `keepAliveTimeout`, 5 seconds by default) before the close
+   completes.
+3. **Only then does the transport close.** It drains anything still in flight, up to
+   `shutdownDrainTimeoutMs`, and flushes telemetry.
+
+So on this path push deliveries do not see a 503: new connections are refused instead, which
+Pub/Sub retries like any other failure. The 503, drain and flush sequence happens when
+`transport.close()` runs while the HTTP server is still serving.
+
+Cloud Run allows about 10 seconds between SIGTERM and stopping the instance. In-flight handlers plus
+keep-alive idle time can delay the telemetry flush past that, and whatever it had not exported is
+lost. To stay inside the grace period:
+
+- **Pass `forceCloseConnections: true` to `NestFactory.create`.** Nest then destroys open sockets
+  when it closes the server, so there is no keep-alive wait. It destroys sockets with a request in
+  flight too: Pub/Sub sees a dropped connection and redelivers, while the handler runs on and the
+  transport still drains it, so if it finishes, its idempotency marker turns the redelivery into a
+  duplicate.
+- **Keep handler run time well inside the grace period**, rather than counting on
+  `handlerTimeoutMs` (60 seconds by default) to bound shutdown.
 
 ### IAP and internal ingress
 

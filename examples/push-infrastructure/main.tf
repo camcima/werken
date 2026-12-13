@@ -95,8 +95,11 @@ resource "google_pubsub_subscription" "push" {
       audience = var.service_url
     }
 
-    # Unwrapped delivery with metadata: the message arrives as a CloudEvents HTTP binary-mode
-    # request. Wrapped (the default, no block) is recommended: it has no header-size limits, and
+    # Unwrapped delivery with metadata: the body is the raw message data, and Pub/Sub sends its
+    # metadata as x-goog-pubsub-* headers and each attribute as a header. ce-* headers appear only
+    # because Werken publishes the CloudEvents context as ce- attributes, which is what makes the
+    # request look like CloudEvents binary mode; Pub/Sub itself knows nothing of CloudEvents.
+    # Wrapped (the default, no block) is recommended: it has no header-size limits, and
     # an unwrapped dead-lettered copy loses every attribute that is not ce-* or googclient_*.
     # no_wrapper {
     #   write_metadata = true

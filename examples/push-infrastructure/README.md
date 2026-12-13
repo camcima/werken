@@ -11,8 +11,17 @@ What it sets up:
   else. Pub/Sub signs its OIDC token as this account.
 - A topic, a dead-letter topic and a push subscription with a 120 second ack deadline, a dead-letter
   policy (10 attempts) and an exponential retry policy (10 to 600 seconds).
+- `roles/iam.serviceAccountTokenCreator` on the invoker account for the Pub/Sub service agent.
+  Pub/Sub mints each push request's OIDC token as the invoker account, and this grant is what lets
+  it. Newer projects grant this implicitly; older ones need it written out, and keeping it where it
+  is already implied is harmless.
 - `roles/pubsub.publisher` on the dead-letter topic and `roles/pubsub.subscriber` on the
   subscription for the Pub/Sub service agent, which dead-lettering needs.
+
+The Pub/Sub service agent (`service-PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com`) exists
+only once Pub/Sub has been used in the project. On a fresh project the grants above fail because the
+account is not there yet; create it first with
+`gcloud beta services identity create --service=pubsub --project PROJECT`.
 
 Match these to the Werken options:
 
