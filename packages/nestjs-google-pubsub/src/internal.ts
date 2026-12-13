@@ -14,6 +14,7 @@
  */
 
 export { MessagePipeline } from './pipeline.js';
+export type { PipelineFailure, PipelineResult } from './pipeline.js';
 export { PatternRouter } from './pattern-router.js';
 export { SchemaRevisionCache } from './schema/cache.js';
 export { AvroCodec, schemaRevisionKey } from './schema/avro-codec.js';
@@ -22,4 +23,20 @@ export type { Telemetry } from './telemetry.js';
 export { buildContext } from './context.js';
 export { applyResourcePrefix, assertResourcePrefixSafe } from './resource-name.js';
 export { eventLogFields, withEventFields } from './logging.js';
-export { toSubscriberOptions } from './options.js';
+export {
+  DEFAULT_PUSH_PATH,
+  DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS,
+  assertValidOptions,
+  resolveDelivery,
+  resolvePushOptions,
+  toSubscriberOptions,
+} from './options.js';
+export {
+  decodePushRequest,
+  PushFormatError,
+  PUSH_METADATA_HEADERS,
+  shortSubscriptionName,
+} from './push/decode.js';
+export { PushAuthError, authenticatePush } from './push/auth.js';
+export { createGoogleOidcVerifier } from './push/google-verifier.js';
+export { createPushRequestHandler, statusForResult } from './push/handler.js';

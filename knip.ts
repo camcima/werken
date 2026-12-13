@@ -14,6 +14,12 @@ const config: KnipConfig = {
     '.': {
       entry: ['tests/support/requires.ts', 'tests/support/pubsub-fixtures.ts'],
       project: ['*.ts', 'tests/**/*.ts'],
+      /**
+       * Dev copy of an optional peer of @werken/nestjs-google-pubsub. The package loads it lazily
+       * through `optionalRequire`, so Knip sees no import anywhere; it is installed here only so
+       * the push-auth tests can exercise the real verifier.
+       */
+      ignoreDependencies: ['google-auth-library'],
     },
 
     'packages/cloudevents': {

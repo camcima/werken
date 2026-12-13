@@ -1,4 +1,5 @@
-import type { Meter, MeterProvider, Span, Tracer } from '@opentelemetry/api';
+import type { Link, Meter, MeterProvider, Span, Tracer } from '@opentelemetry/api';
+import type { DeliveryMode } from './options.js';
 import { loadOtelApi } from './otel.js';
 import type { Outcome } from './pipeline.js';
 
@@ -18,6 +19,11 @@ interface MessageSpanInput {
   readonly messageId: string;
   /** The registered pattern that matched, or a bounded sentinel when none did. */
   readonly route: string;
+  /**
+   * Pub/Sub's delivery attempt, 1-based. Pub/Sub reports it only for a subscription with a
+   * dead-letter policy; the pipeline passes 1 otherwise, so the attribute is always set in practice.
+   */
+  readonly deliveryAttempt?: number;
 }
 
 export interface TelemetryOptions {
@@ -26,6 +32,11 @@ export interface TelemetryOptions {
   serviceName: string;
   /** Injectable for tests; defaults to the globally registered provider. */
   meterProvider?: MeterProvider;
+  /**
+   * Default `'pull'`. Only `'push'` adds a `delivery` label, so every existing pull series and
+   * dashboard keeps its exact label set instead of splitting into a second, unlabelled series.
+   */
+  delivery?: DeliveryMode;
 }
 
 type SchemaCacheResult = 'hit' | 'miss';
@@ -50,6 +61,14 @@ export interface Telemetry {
    * the producer's `ce-time`, so an implausible value is counted as skipped instead of recorded.
    */
   recordLateness(route: string, occurredAt: Date, now?: Date): void;
+  /** Counts a push request refused before it reached the pipeline. `reason` is a fixed code. */
+  recordPushRejected(status: number, reason: string): void;
+  /**
+   * Force-flushes the meter and tracer providers, bounded by `timeoutMs`. Never rejects: a drain
+   * on SIGTERM must not hang or fail because an exporter endpoint is slow or down, and Cloud Run
+   * kills the instance shortly after, so unexported telemetry is lost either way.
+   */
+  flush(timeoutMs: number): Promise<void>;
 }
 
 const NOOP: Telemetry = {
@@ -62,6 +81,8 @@ const NOOP: Telemetry = {
   recordSchemaCache: () => {},
   addInFlight: () => {},
   recordLateness: () => {},
+  recordPushRejected: () => {},
+  flush: async () => {},
 };
 
 /**
@@ -89,6 +110,12 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const inFlight = meter.createUpDownCounter('werken.messages.inflight');
   const lateness = meter.createHistogram('werken.event.lateness', { unit: 's' });
   const latenessSkipped = meter.createCounter('werken.event.lateness.skipped');
+  const pushRejected = meter.createCounter('werken.push.rejected');
+
+  const push = options.delivery === 'push';
+  // `delivery` is added only for push, so pull's label sets are byte-for-byte what they were.
+  const labels = <T extends Record<string, string | number>>(extra: T) =>
+    push ? { ...extra, delivery: 'push' } : extra;
 
   return {
     async withMessageSpan(input, work) {
@@ -99,7 +126,22 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         carrier['traceparent'] = input.envelope.traceparent;
       if (input.envelope.tracestate !== undefined)
         carrier['tracestate'] = input.envelope.tracestate;
-      const parent = api.propagation.extract(api.context.active(), carrier);
+      //
+      // Parent and link rule: the producer's traceparent is the parent when present, because it
+      // joins the event's own trace. In push mode the active context holds the HTTP server span
+      // that carried the request; when a traceparent displaces it as parent, that span is attached
+      // as a link so the delivery request stays reachable instead of being orphaned. With no
+      // traceparent the active span stays the parent and nothing is linked (it already is the
+      // parent); with no active span there is nothing to link.
+      const active = api.context.active();
+      const activeSpan = api.trace.getSpanContext(active);
+      const parent = api.propagation.extract(active, carrier);
+      const links: Link[] =
+        input.envelope.traceparent !== undefined &&
+        activeSpan !== undefined &&
+        api.trace.isSpanContextValid(activeSpan)
+          ? [{ context: activeSpan }]
+          : [];
 
       // Named for the subscription, not the event type: a span name is a low-cardinality
       // aggregation key, and ce-type is producer-controlled. The type is still on the span, as an
@@ -108,15 +150,22 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         `${input.subscription} process`,
         {
           kind: SpanKind.CONSUMER,
+          ...(links.length === 0 ? {} : { links }),
           attributes: {
             'messaging.system': 'gcp_pubsub',
             'messaging.operation': 'process',
+            'messaging.operation.type': 'process',
+            'messaging.destination.subscription.name': input.subscription,
             'messaging.destination.name': input.subscription,
             'messaging.message.id': input.messageId,
             'cloudevents.event_id': input.envelope.id,
             'cloudevents.event_type': input.envelope.type,
             'cloudevents.event_source': input.envelope.source,
             'werken.route': input.route,
+            ...(push ? { 'werken.delivery': 'push' } : {}),
+            ...(input.deliveryAttempt === undefined
+              ? {}
+              : { 'messaging.gcp_pubsub.message.delivery_attempt': input.deliveryAttempt }),
             ...(input.envelope.subject === undefined
               ? {}
               : { 'cloudevents.event_subject': input.envelope.subject }),
@@ -153,12 +202,13 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       });
     },
 
-    recordReceived: (route, subscription) => received.add(1, { route, subscription }),
-    recordOutcome: (route, outcome) => outcomes.add(1, { route, outcome }),
-    recordHandlerDuration: (route, milliseconds) => handlerDuration.record(milliseconds, { route }),
-    recordDecodeFailure: (route, reason) => decodeFailures.add(1, { route, reason }),
+    recordReceived: (route, subscription) => received.add(1, labels({ route, subscription })),
+    recordOutcome: (route, outcome) => outcomes.add(1, labels({ route, outcome })),
+    recordHandlerDuration: (route, milliseconds) =>
+      handlerDuration.record(milliseconds, labels({ route })),
+    recordDecodeFailure: (route, reason) => decodeFailures.add(1, labels({ route, reason })),
     recordSchemaCache: (result) => schemaCache.add(1, { result }),
-    addInFlight: (subscription, delta) => inFlight.add(delta, { subscription }),
+    addInFlight: (subscription, delta) => inFlight.add(delta, labels({ subscription })),
     recordLateness: (route, occurredAt, now = new Date()) => {
       const seconds = (now.getTime() - occurredAt.getTime()) / 1000;
       // ce-time is producer-asserted and only format-checked, so one message from a broken or
@@ -169,7 +219,26 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         latenessSkipped.add(1, { route, reason: seconds < 0 ? 'future' : 'too_old' });
         return;
       }
-      lateness.record(seconds, { route });
+      lateness.record(seconds, labels({ route }));
+    },
+    recordPushRejected: (status, reason) =>
+      pushRejected.add(1, { status, reason, delivery: 'push' }),
+    flush: async (timeoutMs) => {
+      const providers = [
+        options.meterProvider ?? api.metrics.getMeterProvider(),
+        api.trace.getTracerProvider(),
+      ];
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          Promise.allSettled(providers.map((provider) => forceFlush(provider))),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, timeoutMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }
@@ -198,6 +267,18 @@ function loadOtel(): LoadedOtel | undefined {
   cached =
     api === undefined ? null : { api, SpanKind: api.SpanKind, SpanStatusCode: api.SpanStatusCode };
   return cached ?? undefined;
+}
+
+/**
+ * Flushes a provider by duck-typing `forceFlush`, unwrapping the API's proxy provider first: the
+ * globally registered provider is a proxy whose own surface has no `forceFlush`, and the SDK
+ * provider behind it is the one that exports. Throws synchronously are folded into a rejection so
+ * the caller's `allSettled` sees one failure shape.
+ */
+async function forceFlush(provider: unknown): Promise<void> {
+  const target = (provider as { getDelegate?: () => unknown }).getDelegate?.() ?? provider;
+  const flushable = target as { forceFlush?: () => Promise<void> };
+  await flushable.forceFlush?.();
 }
 
 function asMessage(error: unknown): string {

@@ -56,6 +56,8 @@ function recordingTelemetry() {
     recordSchemaCache: () => {},
     addInFlight: () => {},
     recordLateness: () => {},
+    recordPushRejected: () => {},
+    flush: async () => {},
   };
   return { telemetry, outcomes, messageSpans, durations };
 }

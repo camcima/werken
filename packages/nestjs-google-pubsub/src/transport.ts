@@ -1,6 +1,7 @@
 import { Server } from '@nestjs/microservices';
 import type { CustomTransportStrategy } from '@nestjs/microservices';
 import { MessagePipeline } from './pipeline.js';
+import type { PipelineResult } from './pipeline.js';
 import { PubSubDeadLetterPublisher } from './dead-letter.js';
 import type { DeadLetterPublisher } from './dead-letter.js';
 import { AvroCodec } from './schema/avro-codec.js';
@@ -8,7 +9,10 @@ import { NoopIdempotencyStore, createSqlIdempotencyStore } from './idempotency.j
 import {
   DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS,
   assertValidOptions,
+  resolveDelivery,
+  resolvePushOptions,
   toSubscriberOptions,
+  type DeliveryMode,
   type PubSubClientLike,
   type SubscriptionLike,
   type WerkenTransportOptions,
@@ -19,6 +23,14 @@ import { PatternRouter } from './pattern-router.js';
 import { createTelemetry } from './telemetry.js';
 import type { Telemetry } from './telemetry.js';
 import type { IncomingMessage } from './types.js';
+import { authenticatePush, type PushTokenVerifier } from './push/auth.js';
+import type { PushDelivery } from './push/decode.js';
+import { createGoogleOidcVerifier } from './push/google-verifier.js';
+import {
+  createPushRequestHandler,
+  type PushIngressState,
+  type PushRequestHandler,
+} from './push/handler.js';
 
 export type WerkenTransportStatus = 'connected' | 'disconnected';
 
@@ -40,10 +52,17 @@ export class WerkenPubSubTransport
   extends Server<WerkenTransportEvents, WerkenTransportStatus>
   implements CustomTransportStrategy
 {
+  /** Resolved once, at construction, so a bad `WERKEN_DELIVERY` fails before anything starts. */
+  readonly delivery: DeliveryMode;
+  /** The route `useWerkenPush` mounts the push handler on. */
+  readonly pushPath: string;
   private client?: PubSubClientLike;
   private subscription?: SubscriptionLike;
-  /** In-flight handlers, so shutdown can wait for them rather than cutting them off. */
-  private readonly inFlight = new Map<IncomingMessage, Promise<void>>();
+  /**
+   * In-flight handlers, so shutdown can wait for them rather than cutting them off. Push deliveries
+   * live here too, with `nack()` answering their request 503, so one drain serves both modes.
+   */
+  private readonly inFlight = new Map<IncomingMessage, Promise<unknown>>();
   /**
    * Messages this transport has already acked or nacked. Membership of `inFlight` cannot answer
    * that: a message stays in it until handleMessage's finally, so anything that throws between the
@@ -67,16 +86,31 @@ export class WerkenPubSubTransport
   /** Built once at listen(), so patterns are not re-scanned for every message. */
   private router?: PatternRouter;
   /**
-   * The prefix-resolved subscription name, once listen() has worked it out.
+   * The prefix-resolved subscription name, once listen() has worked it out; the raw configured name
+   * until then, for the same reason the provisional pipeline uses it (see the constructor).
    *
    * Held because telemetry outside the pipeline needs it too: `CloudEventContext.subscription`,
    * dead-letter provenance and the pipeline's own metrics all report the resolved name, and an
    * in-flight series labelled with the raw one joins to none of them.
    */
-  private resolvedSubscription?: string;
+  private resolvedSubscription: string;
+  /**
+   * What the push route answers. Pull is `disabled` for good; push moves from `starting` to `ready`
+   * when start() succeeds and to `draining` when close() begins. A failed start() leaves it at
+   * `starting`, so Pub/Sub keeps getting 503 and retries elsewhere instead of handing messages to
+   * a consumer that never finished starting.
+   */
+  private pushState: PushIngressState;
+  private pushHandler?: PushRequestHandler;
+  /** Built once in start(): the Google verifier caches signing certificates per instance. */
+  private pushVerifier?: PushTokenVerifier;
 
   constructor(private readonly options: WerkenTransportOptions) {
     super();
+    this.delivery = resolveDelivery(options, process.env);
+    this.pushPath = resolvePushOptions(options).path;
+    this.pushState = this.delivery === 'push' ? 'starting' : 'disabled';
+    this.resolvedSubscription = options.subscription;
     // Constructed eagerly so the "no idempotency store" warning fires at startup, not on the first
     // message — an operator should learn about it before traffic arrives.
     this.idempotencyStore = resolveIdempotencyStore(options, (m: string) => {
@@ -85,6 +119,7 @@ export class WerkenPubSubTransport
     this.telemetry = createTelemetry({
       enabled: options.telemetry?.enabled,
       serviceName: options.telemetry?.serviceName ?? 'werken',
+      delivery: this.delivery,
     });
     // Built without a dead-letter publisher until listen() has a client to give it; terminal
     // messages nack rather than being dropped in the meantime. The raw subscription name is
@@ -175,7 +210,7 @@ export class WerkenPubSubTransport
 
     // Validated before anything connects, so a bad number fails here rather than as surprising SDK,
     // timer or SQL behaviour much later.
-    assertValidOptions(this.options);
+    assertValidOptions(this.options, this.delivery);
 
     const prefix = this.options.resourcePrefix;
     assertResourcePrefixSafe(
@@ -196,8 +231,12 @@ export class WerkenPubSubTransport
       // Silent name rewriting is exactly the thing that costs an hour to diagnose when someone
       // forgets an env var is set.
       this.logger.warn(
-        `werken: resourcePrefix ${JSON.stringify(prefix)} is active — subscribing to ` +
-          `${JSON.stringify(subscriptionName)}` +
+        `werken: resourcePrefix ${JSON.stringify(prefix)} is active — ` +
+          // Push never subscribes: Pub/Sub calls in, and the name is only the fallback label for
+          // a delivery whose body does not carry its subscription.
+          (this.delivery === 'push'
+            ? `expecting push deliveries for ${JSON.stringify(subscriptionName)}`
+            : `subscribing to ${JSON.stringify(subscriptionName)}`) +
           (deadLetterTopic === undefined
             ? ''
             : ` and dead-lettering to ${JSON.stringify(deadLetterTopic)}`) +
@@ -229,20 +268,24 @@ export class WerkenPubSubTransport
     // resources, and leaving them behind means a crash loop or a test suite stacks up gRPC
     // channels, retry timers and credentials-backed clients.
     try {
-      await this.startSubscribing(subscriptionName, deadLetterTopic, prefix);
+      this.buildRuntimePipeline(this.client, subscriptionName, deadLetterTopic);
+      if (this.delivery === 'push') {
+        this.startPush();
+      } else {
+        await this.startSubscribing(this.client, subscriptionName, prefix);
+      }
     } catch (error) {
       await this.closePartialStartup();
       throw error;
     }
   }
 
-  private async startSubscribing(
+  /** Shared by both modes: the pipeline that replaces the provisional one built at construction. */
+  private buildRuntimePipeline(
+    client: PubSubClientLike,
     subscriptionName: string,
     deadLetterTopic: string | undefined,
-    prefix: string | undefined,
-  ): Promise<void> {
-    if (this.client === undefined) throw new Error('werken: startup lost its client');
-
+  ): void {
     // The resolved name, not options.subscription: it is what CloudEventContext.subscription,
     // telemetry labels and dead-letter provenance report, so all three name the resource that
     // actually delivered the message.
@@ -251,15 +294,47 @@ export class WerkenPubSubTransport
       subscriptionName,
       deadLetterTopic === undefined
         ? undefined
-        : new PubSubDeadLetterPublisher(this.client, deadLetterTopic),
-      this.buildCodec(this.client),
+        : new PubSubDeadLetterPublisher(client, deadLetterTopic),
+      this.buildCodec(client),
     );
+  }
 
+  /**
+   * Push needs no subscriber: Pub/Sub delivers over HTTP and the mounted route answers. What is
+   * left is the verifier, built here so a missing `google-auth-library` fails startup rather than
+   * the first request, and the ingress switch that lets requests through.
+   */
+  private startPush(): void {
+    const { auth } = resolvePushOptions(this.options);
+    if (auth === undefined) {
+      // Only reachable through an explicit `enabled: false` — validation refuses an omitted
+      // `push.auth`. Still said at startup: the safety of the route now rests on a Cloud Run
+      // setting this process cannot see, and whoever reads the logs may not be who wrote the config.
+      this.logger.warn(
+        'werken: push in-app token verification is disabled (push.auth.enabled: false). The push ' +
+          'route is protected only if the Cloud Run service requires authentication (IAM ' +
+          'Invoker); set push.auth.audience and push.auth.allowedServiceAccounts to verify tokens ' +
+          'in-app.',
+      );
+    } else {
+      this.pushVerifier = auth.verifier ?? createGoogleOidcVerifier();
+    }
+
+    this.draining = false;
+    this.pushState = 'ready';
+    this._status$.next('connected');
+  }
+
+  private async startSubscribing(
+    client: PubSubClientLike,
+    subscriptionName: string,
+    prefix: string | undefined,
+  ): Promise<void> {
     this.draining = false;
     const { flowControl, streamingOptions, minAckDeadlineMs, maxExtensionTimeMs } =
       toSubscriberOptions(this.options);
     const Duration = this.loadDuration();
-    this.subscription = this.client.subscription(subscriptionName, {
+    this.subscription = client.subscription(subscriptionName, {
       flowControl,
       streamingOptions,
       // Must be the SDK's own Duration: it calls .total() and Duration.compare() on these, so a
@@ -352,6 +427,8 @@ export class WerkenPubSubTransport
   private async drain(): Promise<void> {
     if (this.draining) return;
     this.draining = true;
+    // A push request arriving from here on gets 503, so Pub/Sub retries it on a live instance.
+    if (this.delivery === 'push') this.pushState = 'draining';
     const startedAt = Date.now();
 
     // 1. Stop taking new work — by the `draining` flag, which handleMessage checks, and NOT by
@@ -371,7 +448,8 @@ export class WerkenPubSubTransport
     }
 
     // 3. Nack anything still running at the timeout. Fast redelivery beats letting the ack deadline
-    //    lapse silently, and nacking is the only outcome that cannot ack unprocessed work.
+    //    lapse silently, and nacking is the only outcome that cannot ack unprocessed work. For a
+    //    push delivery, nack() answers its request 503.
     let nacked = 0;
     for (const message of this.inFlight.keys()) {
       this.settled.add(message);
@@ -383,6 +461,11 @@ export class WerkenPubSubTransport
       }
     }
     this.inFlight.clear();
+
+    // Push only, and unconditional there: a push instance exports between requests, and Cloud Run
+    // stops it shortly after this, so spans and metrics still buffered would simply be lost. Pull
+    // keeps its existing behaviour.
+    if (this.delivery === 'push') await this.telemetry.flush(Math.min(5_000, timeoutMs));
 
     // 4. Close the subscription and client. Guarded separately, because the client holds the gRPC
     //    channels, retry timers and credentials refresh loop — leaving those open because the
@@ -427,6 +510,9 @@ export class WerkenPubSubTransport
    * otherwise.
    */
   unwrap<T>(): T {
+    if (this.delivery === 'push') {
+      throw new Error('werken: push delivery has no subscription to unwrap');
+    }
     if (this.subscription === undefined) {
       throw new Error('werken: transport is not listening — call listen() before unwrap()');
     }
@@ -438,11 +524,119 @@ export class WerkenPubSubTransport
    * observable Nest's Server already exposes when you want to react to changes.
    */
   isHealthy(): boolean {
+    // Push has no stream to watch; it is healthy exactly when the route is accepting deliveries.
+    if (this.delivery === 'push') return this.pushState === 'ready';
     // `isOpen === false` means the SDK has given up on the stream. Reporting healthy then leaves a
     // worker sitting in the pool receiving nothing, which is precisely what a health check is for.
     // Deliberately not latched on 'error' events: most are transient and the SDK reconnects, so
     // failing on those would pull healthy workers out of rotation.
     return this.subscription !== undefined && this.subscription.isOpen !== false;
+  }
+
+  /**
+   * The push route's request handler, for `useWerkenPush` or a hand mount on another HTTP adapter.
+   *
+   * Memoised, so every caller mounts the same handler. Safe to build before listen(): it answers
+   * 503 until startup finishes, and in pull mode it passes every request on as if not mounted.
+   */
+  pushRequestHandler(): PushRequestHandler {
+    if (this.pushHandler !== undefined) return this.pushHandler;
+
+    const push = resolvePushOptions(this.options);
+    const { auth } = push;
+    // Read per request: the handler is usually built before listen() has resolved the prefix.
+    const fallback = () => this.resolvedSubscription;
+    this.pushHandler = createPushRequestHandler({
+      path: push.path,
+      state: () => this.pushState,
+      maxBodyBytes: push.maxBodyBytes,
+      handlerTimeoutMs: push.handlerTimeoutMs,
+      allowedSubscriptions: push.allowedSubscriptions,
+      authenticate:
+        auth === undefined
+          ? undefined
+          : async (authorization) => {
+              await authenticatePush(authorization, {
+                audience: auth.audience,
+                allowedServiceAccounts: auth.allowedServiceAccounts,
+                // Set before the state reaches 'ready', and requests get here only after that. Were
+                // the order ever broken, authenticatePush's guarded verify() call would throw on the
+                // missing verifier and refuse the request as invalid-token: still a 401, not a pass.
+                verifier: this.pushVerifier as PushTokenVerifier,
+              });
+            },
+      get fallbackSubscription() {
+        return fallback();
+      },
+      dispatch: (delivery, subscription, abandon) =>
+        this.dispatchPush(delivery, subscription, abandon),
+      recordRejected: (status, reason) => {
+        this.telemetry.recordPushRejected(status, reason);
+      },
+      logger: {
+        log: (m) => {
+          this.logger.log(m);
+        },
+        warn: (m) => {
+          this.logger.warn(m);
+        },
+        error: (m) => {
+          this.logger.error(m);
+        },
+      },
+    });
+    return this.pushHandler;
+  }
+
+  /**
+   * Runs one push delivery through the same pipeline a pulled message takes. `subscription` is the
+   * short name the request carried, so the context and telemetry name the subscription that pushed.
+   */
+  private async dispatchPush(
+    delivery: PushDelivery,
+    subscription: string,
+    abandon: () => void,
+  ): Promise<PipelineResult> {
+    // The handler checked the state before authenticating and reading the body, and a drain can
+    // begin in between. Tracked now, the delivery would join after the drain took its snapshot and
+    // run against a client being closed; abandoning answers 503 and Pub/Sub retries elsewhere.
+    if (this.draining) {
+      abandon();
+      return { outcome: 'nack' };
+    }
+
+    const message: IncomingMessage = {
+      id: delivery.messageId,
+      attributes: delivery.attributes,
+      data: delivery.data,
+      publishTime: delivery.publishTime,
+      deliveryAttempt: delivery.deliveryAttempt,
+      orderingKey: delivery.orderingKey ?? '',
+      // The HTTP status is the acknowledgement, so there is nothing to ack. nack() is how the drain
+      // gives up on a delivery still running at its timeout: it answers the request 503.
+      ack: () => {},
+      nack: abandon,
+    };
+
+    const tracked = this.processPush(message, subscription);
+    this.inFlight.set(message, tracked);
+    try {
+      return await tracked;
+    } finally {
+      this.inFlight.delete(message);
+    }
+  }
+
+  private async processPush(
+    message: IncomingMessage,
+    subscription: string,
+  ): Promise<PipelineResult> {
+    this.telemetry.addInFlight(subscription, 1);
+    try {
+      return await this.pipeline.handleDetailed(message, subscription);
+    } finally {
+      this.telemetry.addInFlight(subscription, -1);
+    }
   }
 
   /** The SDK's Duration class, or undefined if the peer dependency is not installed. */
@@ -525,7 +719,7 @@ export class WerkenPubSubTransport
   }
 
   private async processMessage(message: IncomingMessage): Promise<void> {
-    const subscription = this.resolvedSubscription ?? this.options.subscription;
+    const subscription = this.resolvedSubscription;
     this.telemetry.addInFlight(subscription, 1);
     try {
       await this.processTraced(message);

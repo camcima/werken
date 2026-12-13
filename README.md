@@ -50,6 +50,148 @@ export class ShipmentEventsConsumer {
 Returning acks. Throwing nacks. `TerminalEventError` dead-letters. Everything else — decoding,
 de-duplication, tracing, draining — happens around the handler.
 
+**On this page:** [What is CloudEvents?](#what-is-cloudevents) ·
+[Why adopt it](#why-adopt-cloudevents) · [What Werken does for you](#what-werken-does-for-you) ·
+[How it works](#how-it-works) · [Features](#features) · [Quick start](#quick-start) ·
+[Message pipeline](#message-pipeline) · [Push delivery](#push-delivery) ·
+[Idempotency](#idempotency) · [Routing](#routing) · [Schemas](#schemas) · [Testing](#testing) ·
+[Publishing](#publishing) · [Observability](#observability)
+
+## What is CloudEvents?
+
+[CloudEvents](https://cloudevents.io/) is a specification from the Cloud Native Computing
+Foundation (a graduated CNCF project) for describing events in a common way. It does not dictate
+your payload. It standardises the small set of metadata every event needs anyway: what happened,
+where, when, and a unique identity.
+
+| Attribute         | Required | Meaning                                                                |
+| ----------------- | -------- | ---------------------------------------------------------------------- |
+| `specversion`     | yes      | The CloudEvents version, `1.0`                                         |
+| `id`              | yes      | Unique within the source; together with `source`, the event's identity |
+| `source`          | yes      | The system the event came from, as a URI-reference                     |
+| `type`            | yes      | What happened, e.g. `com.example.order.placed.v1`                      |
+| `time`            | no       | When it happened                                                       |
+| `subject`         | no       | The thing it happened to, e.g. an order id                             |
+| `datacontenttype` | no       | How the payload is encoded: JSON, Avro, protobuf, …                    |
+| `dataschema`      | no       | The schema the payload follows                                         |
+
+On Pub/Sub, CloudEvents uses **binary content mode**: each attribute becomes a `ce-`-prefixed
+message attribute, and the message body is your payload, byte for byte. Nothing wraps your data.
+
+```mermaid
+flowchart LR
+  subgraph attrs["Attributes = envelope"]
+    direction TB
+    a1["ce-specversion = 1.0"] ~~~ a2["ce-id = 0193b1c4-7e2a-7000-…"]
+    a2 ~~~ a3["ce-source = orders-service"]
+    a3 ~~~ a4["ce-type = com.example.order.placed.v1"]
+    a4 ~~~ a5["ce-time, ce-subject, ce-traceparent, …"]
+  end
+  subgraph body["Body = your payload"]
+    b1["{ orderId: 'abc', total: 42 }<br/>JSON, Avro or protobuf bytes"]
+  end
+  attrs ~~~ body
+```
+
+## Why adopt CloudEvents
+
+- **One shape for every event.** Every team's events carry the same metadata under the same names.
+  A consumer never has to learn a producer's home-grown envelope before it can route or log a
+  message.
+- **Route without opening the payload.** `type` says what happened, so a consumer picks a handler
+  from an attribute. It never has to parse a body it may not even be able to read.
+- **Deduplication comes for free.** `source` plus `id` identifies an event uniquely, which is
+  exactly the key an at-least-once system like Pub/Sub needs to suppress redeliveries.
+- **Traces that cross services.** The distributed tracing extension carries the W3C
+  `traceparent`, so a consumer's span continues the producer's trace instead of starting a new one.
+- **Your payload stays yours.** `datacontenttype` and `dataschema` describe the bytes rather than
+  replace them. JSON, Avro and protobuf all fit.
+- **Portable across languages and platforms.** There are official SDKs for Go, Java, JavaScript,
+  Python, C#, Rust and more, and platforms such as Knative Eventing, Google Eventarc and Azure Event
+  Grid speak CloudEvents natively. An event you publish today can be read by tools you have not
+  chosen yet.
+- **Adoption is cheap.** In binary mode it is four message attributes. Producers do not restructure
+  their payloads.
+
+## What Werken does for you
+
+Adopting CloudEvents on Pub/Sub by hand means writing the same infrastructure in every consumer:
+parsing and validating the envelope, routing on `ce-type`, suppressing duplicates, decoding Avro,
+dead-lettering poison messages, continuing traces, draining on shutdown. Werken is that
+infrastructure, packaged as a NestJS transport. You write the handler; Werken does the rest.
+
+| Concern         | On your own                                                              | With Werken                                                                  |
+| --------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Envelope        | Parse `ce-*` attributes, validate required fields and timestamps         | Validated before your code runs; invalid messages follow a policy you choose |
+| Routing         | A `switch` on the type string, kept in sync by hand                      | `@EventPattern('com.example.order.placed.v1')`, with wildcards               |
+| Duplicates      | Design a store, pick the key, get the ordering of check and record right | Pluggable store keyed on consumer, `source` and `id`; Postgres built in      |
+| Payload         | JSON parsing, or Avro writer/reader schema resolution and caching        | Plain JSON, or Avro resolved against the Pub/Sub Schema Service              |
+| Poison messages | Retry until the subscription gives up                                    | `TerminalEventError` dead-letters at once, with the reason and provenance    |
+| Tracing         | Extract `traceparent`, start and end spans, record metrics               | One consumer span per message continuing the producer's trace, plus metrics  |
+| Shutdown        | Stop pulling, wait for in-flight work, nack the rest                     | Graceful drain on `SIGTERM`                                                  |
+| Cloud Run push  | An HTTP endpoint, token checks, status codes that mean ack or nack       | `useWerkenPush(app, transport)`; same handlers as pull                       |
+| Publishing      | Generate ids and times, set attributes, propagate the trace              | `createEventPublisher` stamps all of it                                      |
+| Testing         | An emulator, or mocks of the SDK                                         | An in-memory harness with real Nest DI, in pull or push mode                 |
+
+## How it works
+
+Werken sits between Pub/Sub and your Nest controllers. Messages arrive by pull (a long-lived
+StreamingPull connection) or by push (Pub/Sub calls an HTTP route), and both enter the same
+pipeline. What your handler does decides the outcome.
+
+```mermaid
+flowchart LR
+  P["Producer<br/>createEventPublisher"] -->|"ce-* attributes + payload"| T[("Pub/Sub topic")]
+  T --> S["Subscription"]
+  S -->|"pull: StreamingPull"| W
+  S -->|"push: HTTPS + OIDC token"| W
+  subgraph W["Werken transport"]
+    direction TB
+    E["Validate the envelope"] --> R["Route on ce-type"]
+    R --> I["Skip duplicates"]
+    I --> D["Decode JSON or Avro"]
+  end
+  W --> H["Your @EventPattern handler"]
+  W -.-> DLT[("Dead-letter topic")]
+  W -.-> IS[("Idempotency store")]
+  W -.-> OT["OpenTelemetry"]
+```
+
+One event's journey, end to end:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Pub as Publisher
+  participant PS as Pub/Sub
+  participant W as Werken
+  participant St as Idempotency store
+  participant H as Your handler
+  Pub->>PS: publish(type, data), stamping ce-id, ce-time and traceparent
+  PS->>W: deliver, by pull or push
+  W->>W: validate the envelope, find the handler for ce-type
+  W->>St: already processed? (consumer, source, id)
+  alt seen before
+    W-->>PS: ack as a skipped duplicate
+  else new
+    W->>W: decode the payload
+    W->>H: handler(data, ctx)
+    alt returns
+      H-->>W: done
+      W->>St: record as processed
+      W-->>PS: ack
+    else throws
+      H-->>W: error
+      W-->>PS: nack, Pub/Sub redelivers
+    else throws TerminalEventError
+      H-->>W: terminal
+      W->>W: publish to the dead-letter topic
+      W->>St: record as processed
+      W-->>PS: ack
+    end
+  end
+```
+
 ## Features
 
 - **CloudEvents 1.0 on the wire** — binary content mode, so any CloudEvents consumer in any language
@@ -70,6 +212,11 @@ de-duplication, tracing, draining — happens around the handler.
 - **OpenTelemetry** — one `CONSUMER` span per message continuing the producer's trace, child spans
   for decode and handler, and eight metrics including event lateness. Optional peer dependency;
   degrades to a no-op when absent.
+- **Pull or push** — pull over StreamingPull for sustained throughput, or receive Pub/Sub push
+  requests over HTTP so Cloud Run can scale to zero. One option or environment variable switches
+  between them; handlers do not change.
+- **A publisher that speaks the same contract** — `createEventPublisher` generates time-ordered ids,
+  stamps `ce-time`, propagates the trace and resolves the topic from the event type.
 - **Graceful drain** — on `SIGTERM`, stops taking work, waits out in-flight handlers, then nacks the
   remainder so they are redelivered promptly rather than waiting for the ack deadline to lapse.
 - **Testable without GCP** — an in-memory harness with real Nest DI. No broker, no credentials, no
@@ -213,17 +360,22 @@ naive transport, and both took real work to defeat:
 
 Every message passes through these stages. Any stage can terminate it with an outcome.
 
-```
-receive
-  → parse envelope        invalid → validation.onInvalidEnvelope (default dead-letter)
-  → resolve handler       none    → onUnhandledPattern (default ack)
-  → open telemetry span   parented on ce-traceparent
-  → idempotency check     already processed → ack, count as skipped duplicate
-  → decode payload        failure → validation.onDecodeFailure (default dead-letter)
-                          writer schema unfetchable → validation.onSchemaUnavailable (default nack)
-  → invoke handler        lease extension running
-  → record idempotency
-  → outcome               ack | nack | dead-letter
+```mermaid
+flowchart TD
+  A["Receive"] --> B{"Valid envelope?"}
+  B -- no --> B1["validation.onInvalidEnvelope<br/>default: dead-letter"]
+  B -- yes --> C{"Handler for ce-type?"}
+  C -- no --> C1["onUnhandledPattern<br/>default: ack"]
+  C -- yes --> D["Open the CONSUMER span<br/>parented on ce-traceparent"]
+  D --> E{"Already processed?"}
+  E -- yes --> E1["Ack, counted as a skipped duplicate"]
+  E -- no --> F{"Payload decodes?"}
+  F -- "body unreadable" --> F1["validation.onDecodeFailure<br/>default: dead-letter"]
+  F -- "writer schema unfetchable" --> F2["validation.onSchemaUnavailable<br/>default: nack"]
+  F -- yes --> G["Invoke the handler"]
+  G -- returns --> G1["Record idempotency, then ack"]
+  G -- throws --> G2["Nack, Pub/Sub redelivers"]
+  G -- "throws TerminalEventError" --> G3["Dead-letter, record, then ack"]
 ```
 
 Decode has two policies rather than one because it can fail for two unrelated reasons. A body this
@@ -297,6 +449,286 @@ The ordering key is carried as **provenance, not as a live ordering key**. Repub
 one would require the dead-letter topic to be built with `messageOrdering` and would serialise
 dead-letter publishes per key — a slow path made slower exactly when things are already wrong.
 Redrive tooling reads the attribute and restores order itself.
+
+## Push delivery
+
+By default Werken pulls: it holds a StreamingPull connection open, which needs an instance that is
+always running with CPU allocated outside requests. In push mode Pub/Sub calls your service over
+HTTP instead, so Cloud Run can scale it to zero and bill per request. Handlers, idempotency,
+dead-lettering and tracing are the same code in both modes; choosing one is a deployment setting.
+
+```mermaid
+flowchart LR
+  subgraph pull["Pull: an always-on worker"]
+    S1["Subscription"] -->|"StreamingPull"| W1["WerkenPubSubTransport"]
+  end
+  subgraph push["Push: scales to zero"]
+    S2["Subscription"] -->|"HTTPS POST + OIDC token"| IAM["Cloud Run IAM"]
+    IAM --> R["Route mounted by useWerkenPush"]
+    R --> W2["WerkenPubSubTransport"]
+  end
+  W1 --> P["Same pipeline, same handlers"]
+  W2 --> P
+```
+
+### When to choose push and when pull
+
+| Choose push when                                  | Choose pull when                           |
+| ------------------------------------------------- | ------------------------------------------ |
+| Volume is low or bursty                           | Throughput is sustained                    |
+| You want to scale to zero and pay per request     | You need consumer-side flow control        |
+| Cloud Run's concurrency and max instances suffice | You need exactly-once delivery (pull only) |
+| Handlers finish well inside the ack deadline      | Handlers can outlast the ack deadline      |
+
+Push has no lease extension: the ack deadline (10 minutes at most) is a hard ceiling on a handler.
+Longer work belongs in Cloud Tasks or a Cloud Run job.
+
+### Bootstrap
+
+A push service is an HTTP application with the transport connected as a microservice. This
+bootstrap serves both modes, and `WERKEN_DELIVERY` is the switch. An explicit `delivery` option wins
+over it, and any value but `pull` or `push` fails when the transport is constructed.
+
+```ts
+import { NestFactory } from '@nestjs/core';
+import { WerkenPubSubTransport, useWerkenPush } from '@werken/nestjs-google-pubsub';
+
+const app = await NestFactory.create(AppModule, { bufferLogs: true });
+
+const transport = new WerkenPubSubTransport({
+  projectId: process.env.GCP_PROJECT_ID!,
+  subscription: process.env.PUBSUB_SUBSCRIPTION!,
+  // delivery: 'push' | 'pull'. Defaults to WERKEN_DELIVERY, then 'pull'.
+  deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
+  idempotency: { consumer: 'shipment-dispatch' },
+  push: {
+    auth: {
+      audience: process.env.PUSH_AUDIENCE!,
+      allowedServiceAccounts: [process.env.PUSH_SERVICE_ACCOUNT!],
+    },
+  },
+});
+
+app.connectMicroservice({ strategy: transport });
+app.enableShutdownHooks();
+
+// Before init and listen. See the warning below.
+useWerkenPush(app, transport);
+
+await app.startAllMicroservices();
+await app.listen(process.env.PORT ?? 8080);
+```
+
+In pull mode `useWerkenPush` mounts a route that passes every request on as if it were absent, and
+the `push` block is ignored, so a stale one cannot break a pull deployment.
+
+> [!WARNING]
+> **Call `useWerkenPush` before `app.init()` or `app.listen()`.** The route has to run ahead of
+> Nest's JSON body parser (its 100 kB default refuses real push bodies) and of its not-found
+> handler. Called after `listen()` it throws. Called after `init()` but before `listen()` it is
+> **not detected**: every push gets a silent 404, which Pub/Sub retries until the message
+> dead-letters or expires. Called behind a body parser, the first delivery answers 500 and logs an
+> error naming the fix.
+
+The route is mounted with `app.use`, not as a controller, because a controller's path is fixed at
+class definition while `push.path` is an option, and Nest's JSON parser would run first. This works
+on Express (`@nestjs/platform-express`). On Fastify, mount `transport.pushRequestHandler()`
+yourself; it uses only `node:http` primitives, but it is not tested there.
+
+| Option                             | Default                             | Purpose                                                     |
+| ---------------------------------- | ----------------------------------- | ----------------------------------------------------------- |
+| `delivery`                         | `WERKEN_DELIVERY`, then `pull`      | `pull` or `push`                                            |
+| `push.path`                        | `/internal/pubsub/push`             | Route to answer on; must start with `/`                     |
+| `push.auth`                        | none; **required in push mode**     | An `audience`, or `enabled: false`; startup refuses neither |
+| `push.auth.audience`               | none                                | Expected token `aud`; setting it turns verification on      |
+| `push.auth.enabled`                | `true` when `audience` is set       | `false` turns verification off deliberately                 |
+| `push.auth.allowedServiceAccounts` | none; required when auth is enabled | Allowed `email` claims                                      |
+| `push.auth.verifier`               | Google OIDC verifier                | Replaces the token verifier (tests, escape hatch)           |
+| `push.allowedSubscriptions`        | any                                 | Full or short subscription names allowed to push            |
+| `push.handlerTimeoutMs`            | `60000`                             | Per-delivery deadline; past it the request answers 500      |
+| `push.maxBodyBytes`                | `14 * 1024 * 1024` (14 MiB)         | Largest accepted request body                               |
+
+Invalid push options fail startup. `maxBodyBytes` is 14 MiB rather than 10 MB because a 10 MB message
+is about 13.4 MB once base64-encoded in the wrapped format.
+
+### Formats
+
+The format is detected per request, not configured.
+
+| Format                     | Subscription flags                                   | Werken support                      |
+| -------------------------- | ---------------------------------------------------- | ----------------------------------- |
+| Wrapped (Pub/Sub default)  | none                                                 | Yes, recommended                    |
+| Unwrapped with metadata    | `--push-no-wrapper --push-no-wrapper-write-metadata` | Yes                                 |
+| Unwrapped without metadata | `--push-no-wrapper`                                  | No: 400, it has no id or attributes |
+
+A request with a `ce-specversion` header is unwrapped; otherwise a JSON body is read as wrapped.
+Wrapped is recommended because the message id is always present and attributes are not subject to
+header-size limits. In unwrapped mode only `ce-*` and `googclient_*` headers become attributes, so a
+dead-lettered copy of an unwrapped message loses any other attribute.
+
+Unwrapped metadata comes from `x-goog-pubsub-*` headers. Four of them (message id, publish time,
+subscription name, ordering key) are documented by Google. `x-goog-pubsub-delivery-attempt` is not
+on that page; if Pub/Sub does not send it, `ctx.deliveryAttempt` is 1 in unwrapped mode.
+
+### Status codes
+
+A 2xx acknowledges. Anything else is a nack that Pub/Sub retries per the subscription's retry
+policy. The response is sent only after the handler settles, because under request-based billing the
+instance has no CPU once it has answered.
+
+| Status | When                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------- |
+| 204    | Handler resolved; duplicate; dead-lettered; unhandled type under the default `onUnhandledPattern` |
+| 400    | Undecodable request, invalid envelope or undecodable body, when the policy nacks                  |
+| 401    | In-app token verification failed                                                                  |
+| 403    | Subscription not in `push.allowedSubscriptions`                                                   |
+| 404    | Push is disabled (pull mode), or the path does not match                                          |
+| 405    | Method other than POST                                                                            |
+| 413    | Body over `push.maxBodyBytes`                                                                     |
+| 500    | Handler threw, timed out, or a dependency was unavailable                                         |
+| 503    | Starting or draining                                                                              |
+
+An invalid envelope or undecodable body follows `validation.onInvalidEnvelope` and
+`onDecodeFailure`, as in pull. With the default `dead-letter` policy and a `deadLetterTopic`, the
+message is copied there and answered 204; it gets 400 only if the policy nacks or no topic exists.
+A request that is not a recognisable push format at all is always 400.
+
+A handler that outlives `handlerTimeoutMs` gets a 500 and keeps running. If it finishes, its
+idempotency marker is still recorded, so the redelivery is acked as a duplicate. A client that hangs
+up mid-handler changes nothing: the handler completes and the marker is recorded.
+
+Each delivery logs one `info` line (`messageId`, `ceType`, `subscription`, `deliveryAttempt`,
+`status`, `outcome`, `durationMs`). Most rejections log a warning with a fixed reason code. The
+`Authorization` header, the token and request headers are never logged.
+
+### Authentication
+
+Cloud Run IAM is the primary gate: the service requires authentication, and only the push service
+account holds `roles/run.invoker`. Never deploy a push service with `--allow-unauthenticated`.
+
+Werken can also check the same OIDC token in-app. Setting `push.auth.audience` turns it on, and it
+then requires a valid signature, a Google issuer, the configured audience, and a verified `email` on
+`allowedServiceAccounts`. Verification needs the optional peer `google-auth-library` (`^11.0.0`). It
+is loaded at startup, so a missing install fails startup rather than the first request.
+
+> [!WARNING]
+> **Push mode fails closed: startup refuses a push transport with no auth decision.** Set
+> `push.auth.audience` and `push.auth.allowedServiceAccounts` to verify tokens in-app, which is the
+> recommended production setup. To rely on Cloud Run IAM alone, you have to say so with
+> `push.auth: { enabled: false }`. Werken then logs a warning at startup, because the route is
+> protected only by the service's IAM setting: if the service is ever deployed with unauthenticated
+> access, anyone can post events to it. A `push.auth` block with neither an `audience` nor
+> `enabled: false` also fails startup, including one that sets only `allowedServiceAccounts` or
+> `verifier`.
+
+The route is mounted ahead of Nest's guards, interceptors and global prefix, so a global
+authentication guard (an Entra ID JWT guard, say) neither rejects Pub/Sub nor sees the request, and
+`setGlobalPrefix` does not move it. Point the subscription's endpoint at `push.path` exactly.
+
+### Cloud Run settings
+
+- **Request-based billing, minimum instances 0.**
+- **Invoker for the push service account only.** No other principal gets `roles/run.invoker`.
+- **Concurrency and max instances are the only flow control.** Werken adds no queue in push mode.
+- **Subscription ack deadline above `push.handlerTimeoutMs`.** Pub/Sub's default push ack deadline
+  is 10 seconds, below the 60 second `handlerTimeoutMs` default. Left there, Pub/Sub gives up on a
+  request after 10 seconds and redelivers while the first handler is still running. Set the
+  subscription's `--ack-deadline` (600 seconds at most) above `handlerTimeoutMs`, so Werken answers
+  500 before Pub/Sub stops waiting. Werken refuses a `handlerTimeoutMs` above 600000.
+- **Cloud Run request timeout above `push.handlerTimeoutMs`.** Otherwise Cloud Run cuts the request
+  off first, and the failure Pub/Sub sees has no Werken log line to explain it.
+- **Memory for the largest message, times concurrency.** A large message peaks at a few times
+  `maxBodyBytes` per concurrent request, because the raw body, the parsed envelope and the decoded
+  data are held at once. Size memory for that times `--concurrency`, or lower `maxBodyBytes` if
+  your messages are smaller.
+
+```bash
+gcloud run deploy shipment-worker --image "$IMAGE" --region europe-west1 \
+  --no-allow-unauthenticated \
+  --cpu-throttling \
+  --min-instances 0 \
+  --concurrency 10 \
+  --max-instances 5 \
+  --timeout 120 \
+  --memory 1Gi \
+  --set-env-vars WERKEN_DELIVERY=push
+```
+
+`--cpu-throttling` is request-based billing. `gcloud run services update` takes the same flags for an
+existing service. Concurrency times max instances is the most deliveries that run at once.
+
+With in-app auth off, the `subscription` metric label and the span name come from the request body,
+so whoever can reach the route chooses them. Cloud Run IAM keeps that to Pub/Sub; enabling in-app
+auth or setting `push.allowedSubscriptions` bounds it in the application as well.
+
+[`examples/push-infrastructure`](examples/push-infrastructure) has Terraform and the equivalent
+`gcloud` commands.
+
+### Every push subscription needs a dead-letter policy
+
+Push has no permanent-failure status: Werken's 400 and 500 both mean "retry". Poison messages reach
+a dead-letter topic only through the subscription's own dead-letter policy
+(`max_delivery_attempts`). Without one, a message that never succeeds is retried until it expires.
+Werken's `deadLetterTopic` still applies to terminal outcomes Werken decides itself, such as
+`TerminalEventError`.
+
+### Telemetry
+
+A pushed message produces the same consumer span, log line and metrics as a pulled one. The
+producer's `ce-traceparent` is the span's parent when present, since it joins the event's own trace,
+and the active span (the HTTP server span for the request) becomes a link so the request stays
+reachable. With no traceparent the active span is the parent and nothing is linked. The link also
+applies in pull mode when a span happens to be active.
+
+- Push-only series carry `delivery="push"`, and spans carry `werken.delivery`. Pull series have no
+  `delivery` attribute, so existing dashboards are unchanged.
+- `werken.push.rejected` counts requests answered before reaching the pipeline, by `status` and
+  `reason`.
+- Spans carry `messaging.operation.type` and, when known,
+  `messaging.gcp_pubsub.message.delivery_attempt`.
+
+Under request-based billing CPU is throttled between requests, so batched exports can stall and be
+lost. On SIGTERM a push instance force-flushes the tracer and meter providers, bounded to 5 seconds
+or `shutdownDrainTimeoutMs`, whichever is lower. Spans and metrics produced between deliveries are
+otherwise exported only when the exporter's schedule fires while CPU is allocated, so expect them
+late, or at shutdown. Logs go through Nest's `Logger` and are not part of this flush.
+
+### Shutdown in a hybrid app
+
+On SIGTERM, `enableShutdownHooks` calls `app.close()`, which works in this order:
+
+1. **`onModuleDestroy` hooks run.** Your providers are torn down first, so a handler still running
+   may find its database pool closed. Keep teardown in `onApplicationShutdown`, or make it tolerate
+   late calls.
+2. **The HTTP server closes.** It refuses new connections at once and waits for in-flight push
+   requests, which `handlerTimeoutMs` bounds. Each connection that had a request in flight then sits
+   out its keep-alive idle time (Node's `keepAliveTimeout`, 5 seconds by default) before the close
+   completes.
+3. **Only then does the transport close.** It drains anything still in flight, up to
+   `shutdownDrainTimeoutMs`, and flushes telemetry.
+
+So on this path push deliveries do not see a 503: new connections are refused instead, which
+Pub/Sub retries like any other failure. The 503, drain and flush sequence happens when
+`transport.close()` runs while the HTTP server is still serving.
+
+Cloud Run allows about 10 seconds between SIGTERM and stopping the instance. In-flight handlers plus
+keep-alive idle time can delay the telemetry flush past that, and whatever it had not exported is
+lost. To stay inside the grace period:
+
+- **Pass `forceCloseConnections: true` to `NestFactory.create`.** Nest then destroys open sockets
+  when it closes the server, so there is no keep-alive wait. It destroys sockets with a request in
+  flight too: Pub/Sub sees a dropped connection and redelivers, while the handler runs on and the
+  transport still drains it, so if it finishes, its idempotency marker turns the redelivery into a
+  duplicate.
+- **Keep handler run time well inside the grace period**, rather than counting on
+  `handlerTimeoutMs` (60 seconds by default) to bound shutdown.
+
+### IAP and internal ingress
+
+Push requests carry a Google OIDC token, not an IAP session, so a service protected by IAP cannot
+receive them. Run a separate event-receiver service for such a product. Whether a same-project push
+reaches a service with **internal ingress** is not verified by this change; test it before relying
+on it.
 
 ## Documentation
 
@@ -836,6 +1268,16 @@ expect(harness.deadLettered).toHaveLength(0);
 Also available: `emitRaw(attributes, body)` for envelope-level tests, `drain()` to simulate
 shutdown, deterministic clock injection via `now`, and `get(token)` to reach into the module.
 
+To run the same tests over push delivery, pass `delivery: 'push'` or set
+`WERKEN_HARNESS_DELIVERY=push`. The harness then starts a real Nest HTTP app on a loopback port,
+mounts the route with `useWerkenPush` and POSTs each emitted message to it, wrapped by default
+(`pushFormat: 'unwrapped'` for the other format). A 2xx counts as an ack, anything else as a nack.
+The harness configures `push.auth: { enabled: false }`, since it sends no Pub/Sub token.
+Push mode needs `@nestjs/platform-express` installed; the harness does not import it, Nest loads it
+when the app is created, and if it is missing Nest logs the package to install and exits the test
+process. `WERKEN_DELIVERY` is deliberately ignored by the harness, so a variable left set in your
+shell cannot change what a test exercises.
+
 For anything that talks to a real dependency, use an integration test — the Pub/Sub emulator
 supports schemas, so schema resolution, dead-lettering and publishing can all be exercised end to
 end without a GCP project.
@@ -1128,6 +1570,13 @@ message.**
 | `werken.messages.inflight`      | up-down counter | `subscription`          |
 | `werken.event.lateness`         | histogram       | `route`                 |
 | `werken.event.lateness.skipped` | counter         | `route`, `reason`       |
+| `werken.push.rejected`          | counter         | `status`, `reason`      |
+
+In push mode, `received`, `outcome`, `handler.duration`, `decode.failures`, `inflight`,
+`event.lateness` and `push.rejected` also carry `delivery="push"`. Pull series have no `delivery`
+label, so existing dashboards keep working. `werken.push.rejected` counts push requests turned away before
+the pipeline: failed authentication, an undecodable request, a subscription not on the allow-list,
+or an oversized body.
 
 ### Why `route` and not `ce-type`
 

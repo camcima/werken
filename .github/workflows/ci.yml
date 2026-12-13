@@ -340,7 +340,7 @@ jobs:
       # otherwise be wired to the newer @nestjs/core next to @nestjs/common 11 (a mixed tree
       # no consumer has), and every suite fails to load. Each package resolves its own peers.
       - name: Add the latest Nest release
-        run: pnpm add -D -w @nestjs/common@latest @nestjs/core@latest @nestjs/microservices@latest --config.resolvePeersFromWorkspaceRoot=false
+        run: pnpm add -D -w @nestjs/common@latest @nestjs/core@latest @nestjs/microservices@latest @nestjs/platform-express@latest --config.resolvePeersFromWorkspaceRoot=false
 
       - name: Build
         run: pnpm run build
