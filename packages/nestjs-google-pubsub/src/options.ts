@@ -95,7 +95,11 @@ export type DeliveryMode = 'pull' | 'push';
 
 /** Verification of the OIDC token Pub/Sub attaches to each push request. */
 export interface PushAuthOptions {
-  /** Default `true` when `audience` is set; `false` turns verification off. */
+  /**
+   * Default `true` when `audience` is set; `false` turns verification off. A block that sets
+   * `allowedServiceAccounts` or `verifier` without an `audience` is refused at startup unless this
+   * is `false`, since it reads as auth configured while verifying nothing.
+   */
   enabled?: boolean;
   /** The audience the push subscription's token is minted for. */
   audience?: string;
@@ -109,9 +113,15 @@ export interface PushOptions {
   /** Route the push handler answers on. Default `/internal/pubsub/push`. */
   path?: string;
   auth?: PushAuthOptions;
-  /** Full subscription names allowed to push. Default: any. */
+  /**
+   * Subscriptions allowed to push, each as a full path (`projects/p/subscriptions/s`) or a short
+   * name (`s`); a delivery matches on either. Default: any.
+   */
   allowedSubscriptions?: readonly string[];
-  /** Per-request handler deadline; past it the request fails so Pub/Sub redelivers. Default 60000. */
+  /**
+   * Per-request handler deadline; past it the request fails so Pub/Sub redelivers. Default 60000,
+   * at most 600000 (Pub/Sub's maximum ack deadline).
+   */
   handlerTimeoutMs?: number;
   /** Largest accepted request body. Default 14 MiB. */
   maxBodyBytes?: number;
@@ -242,6 +252,10 @@ const DEFAULT_FLOW_CONTROL: Required<FlowControlOptions> = {
 
 export const DEFAULT_PUSH_PATH = '/internal/pubsub/push';
 const DEFAULT_PUSH_HANDLER_TIMEOUT_MS = 60_000;
+// Pub/Sub's maximum ack deadline: a push request held longer is redelivered anyway, so a larger
+// deadline only delays the failure. It also keeps the value far below 2^31-1, past which
+// setTimeout overflows and fires immediately, timing out every delivery.
+const MAX_PUSH_HANDLER_TIMEOUT_MS = 600_000;
 // Pub/Sub caps a message at 10 MB, and the push envelope carries it base64-encoded (4/3 larger,
 // about 13.3 MB) plus attributes and framing. 14 MiB admits every legal message while still
 // bounding what a misbehaving caller can make the process buffer.
@@ -279,7 +293,10 @@ export function resolveDelivery(
   return value as DeliveryMode;
 }
 
-/** Applies push defaults. `auth` is undefined when verification is off. */
+/**
+ * Applies push defaults. `auth` is undefined when verification is off, which after
+ * `assertValidOptions` means `push.auth` was omitted or says `enabled: false`.
+ */
 export function resolvePushOptions(options: WerkenTransportOptions): ResolvedPushOptions {
   const push = options.push;
   const auth = push?.auth;
@@ -414,6 +431,12 @@ export function assertValidOptions(
 function assertValidPushOptions(push: PushOptions | undefined): void {
   if (push === undefined) return;
   positiveInteger('push.handlerTimeoutMs', push.handlerTimeoutMs);
+  if (push.handlerTimeoutMs !== undefined && push.handlerTimeoutMs > MAX_PUSH_HANDLER_TIMEOUT_MS) {
+    throw new Error(
+      `werken: push.handlerTimeoutMs must be at most ${MAX_PUSH_HANDLER_TIMEOUT_MS} ` +
+        `(Pub/Sub's maximum ack deadline), got ${JSON.stringify(push.handlerTimeoutMs)}`,
+    );
+  }
   positiveInteger('push.maxBodyBytes', push.maxBodyBytes);
   if (push.path !== undefined && (typeof push.path !== 'string' || !push.path.startsWith('/'))) {
     throw new Error(`werken: push.path must start with "/", got ${JSON.stringify(push.path)}`);
@@ -421,8 +444,27 @@ function assertValidPushOptions(push: PushOptions | undefined): void {
   if (push.allowedSubscriptions !== undefined && push.allowedSubscriptions.length === 0) {
     throw new Error('werken: push.allowedSubscriptions must be a non-empty list');
   }
+  // Lists usually arrive from env vars split on commas, where a trailing comma yields "" and a
+  // missing variable yields undefined. Neither names anyone, so a list holding one is not the list
+  // the operator meant, and it would otherwise only show up as rejected deliveries.
+  nonBlankEntries('push.allowedSubscriptions', push.allowedSubscriptions);
   const auth = push.auth;
   if (auth === undefined) return;
+  nonBlankEntries('push.auth.allowedServiceAccounts', auth.allowedServiceAccounts);
+  // An audience is what turns auth on, so a block with an allow-list or a verifier but no audience
+  // would leave every request unverified while the config reads as protected. Off has to be said:
+  // by omitting `push.auth`, or with `enabled: false`.
+  if (
+    auth.enabled === undefined &&
+    auth.audience === undefined &&
+    (auth.allowedServiceAccounts !== undefined || auth.verifier !== undefined)
+  ) {
+    throw new Error(
+      'werken: push.auth sets allowedServiceAccounts or verifier but no audience, so in-app auth ' +
+        'would be silently off. Set push.auth.audience to verify tokens, or enabled: false to ' +
+        'turn verification off deliberately',
+    );
+  }
   // Mirrors resolvePushOptions: an audience alone turns auth on.
   if (auth.enabled ?? auth.audience !== undefined) {
     nonBlankString('push.auth.audience', auth.audience);
@@ -441,6 +483,11 @@ function nonBlankString(path: string, value: unknown): void {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`werken: ${path} must be a non-blank string, got ${JSON.stringify(value)}`);
   }
+}
+
+function nonBlankEntries(path: string, values: readonly unknown[] | undefined): void {
+  if (values === undefined) return;
+  values.forEach((value, index) => nonBlankString(`${path}[${index}]`, value));
 }
 
 function positive(path: string, value: number | undefined): void {

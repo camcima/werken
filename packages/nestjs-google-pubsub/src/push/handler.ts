@@ -126,6 +126,10 @@ export function createPushRequestHandler(deps: PushHandlerDeps): PushRequestHand
         logger.warn(`werken: push request rejected: ${reason}`);
         return reject(401, reason);
       }
+      // Verification can take a network round trip to fetch Google's keys. A client that hung up
+      // meanwhile leaves a destroyed stream that never emits 'end' or 'error', so reading it would
+      // park this request on listeners that never fire. Nobody is left to answer either.
+      if (req.destroyed) return;
     }
 
     const declared = Number(req.headers['content-length']);
@@ -195,7 +199,14 @@ export function createPushRequestHandler(deps: PushHandlerDeps): PushRequestHand
         outcome: settled.outcome,
         durationMs: Date.now() - started,
       };
-      logger.log(`werken: push delivery ${escapeControlCharacters(JSON.stringify(fields))}`);
+      // Guarded because the outcome is already final: a logger that throws here would otherwise
+      // reach the outer catch and turn an ack into a 500, and Pub/Sub would redeliver a message
+      // the handler already processed, on every attempt, for as long as the logger stays broken.
+      try {
+        logger.log(`werken: push delivery ${escapeControlCharacters(JSON.stringify(fields))}`);
+      } catch {
+        /* the status still goes out; losing one log line is the lesser failure */
+      }
       respond(settled.status);
     } finally {
       clearTimeout(timer);

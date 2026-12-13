@@ -19,7 +19,10 @@ interface MessageSpanInput {
   readonly messageId: string;
   /** The registered pattern that matched, or a bounded sentinel when none did. */
   readonly route: string;
-  /** Pub/Sub's delivery attempt, 1-based. Absent when the subscription has no dead-letter policy. */
+  /**
+   * Pub/Sub's delivery attempt, 1-based. Pub/Sub reports it only for a subscription with a
+   * dead-letter policy; the pipeline passes 1 otherwise, so the attribute is always set in practice.
+   */
   readonly deliveryAttempt?: number;
 }
 

@@ -1,4 +1,4 @@
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { toPubSubAttributes } from '@werken/cloudevents';
@@ -250,6 +250,45 @@ describe('request checks', () => {
     expect(authenticate).toHaveBeenCalledWith('Bearer abc');
   });
 
+  test('a client that hangs up during authentication is dropped without reading the body', async () => {
+    let entered!: () => void;
+    const authStarted = new Promise<void>((resolve) => (entered = resolve));
+    let release!: () => void;
+    const { deps, dispatch, recordRejected } = makeDeps({
+      authenticate: () => {
+        entered();
+        return new Promise<void>((resolve) => (release = resolve));
+      },
+    });
+    let request: IncomingMessage | undefined;
+    const { url } = await start(deps, {
+      wrap: (server) => server.on('request', (req: IncomingMessage) => (request = req)),
+    });
+
+    const controller = new AbortController();
+    const response = fetch(`${url}${PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: wrappedBody(),
+      signal: controller.signal,
+    }).catch(() => undefined);
+    await authStarted;
+    const closed = new Promise((resolve) => request?.once('close', resolve));
+    controller.abort();
+    await response;
+    await closed;
+    expect(request?.destroyed).toBe(true);
+
+    // Verification finishes only after the hang-up, as a slow key fetch would.
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // A body read would have left listeners on a stream that will never emit again.
+    expect(request?.listenerCount('end')).toBe(0);
+    expect(request?.listenerCount('data')).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(recordRejected).not.toHaveBeenCalled();
+  });
+
   test('a declared length over the limit is 413', async () => {
     const { deps, dispatch, recordRejected } = makeDeps({ maxBodyBytes: 100 });
     const { url } = await start(deps);
@@ -497,7 +536,7 @@ describe('logging', () => {
 });
 
 describe('failure of the logger itself', () => {
-  test('a throwing logger still yields a 500 and no unhandled rejection', async () => {
+  test('a throwing logger does not change the status or cause an unhandled rejection', async () => {
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
     try {
@@ -507,9 +546,38 @@ describe('failure of the logger itself', () => {
       };
       deps.logger = { log: broken, warn: broken, error: broken };
       const { url } = await start(deps);
+      // The delivery was acked; a 500 here would make Pub/Sub redeliver it for as long as the
+      // logger stays broken.
+      expect((await post(url)).status).toBe(204);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  // The last-guard path: here the logger throws while a rejection is being written, before any
+  // status went out, so the request still has to be answered.
+  test('a logger that throws before the status is sent still gets a 500 out', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const { deps, dispatch } = makeDeps();
+      const broken = () => {
+        throw new Error('logger down');
+      };
+      deps.logger = { log: broken, warn: broken, error: broken };
+      const { url } = await start(deps, {
+        // As if a body parser ran first, which makes the handler log an error before answering.
+        wrap: (server) =>
+          server.prependListener('request', (req: IncomingMessage) => {
+            (req as { body?: unknown }).body = {};
+          }),
+      });
       expect((await post(url)).status).toBe(500);
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(unhandled).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
     } finally {
       process.off('unhandledRejection', unhandled);
     }

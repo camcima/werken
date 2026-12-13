@@ -90,6 +90,34 @@ describe('assertValidOptions in push mode', () => {
     );
   });
 
+  test('every allow-list entry must be a non-blank string', () => {
+    const auth = (allowedServiceAccounts: unknown) => ({ audience: 'a', allowedServiceAccounts });
+    bad({ auth: auth([undefined]) }, 'push.auth.allowedServiceAccounts[0]');
+    bad({ auth: auth(['s@x', '']) }, 'push.auth.allowedServiceAccounts[1]');
+    bad({ allowedSubscriptions: [undefined] }, 'push.allowedSubscriptions[0]');
+    bad({ allowedSubscriptions: ['s', ' '] }, 'push.allowedSubscriptions[1]');
+  });
+
+  test('a partial auth block without an audience is refused rather than silently off', () => {
+    bad({ auth: { allowedServiceAccounts: ['s@x'] } }, 'in-app auth would be silently off');
+    bad({ auth: { verifier: { verify: async () => ({}) } } }, 'in-app auth would be silently off');
+  });
+
+  test('auth can be turned off deliberately', () => {
+    expect(() =>
+      assertValidOptions(
+        withPush({ auth: { enabled: false, allowedServiceAccounts: ['s@x'] } }),
+        'push',
+      ),
+    ).not.toThrow();
+    expect(() => assertValidOptions(withPush({ path: '/p' }), 'push')).not.toThrow();
+  });
+
+  test('the handler timeout is capped at the maximum ack deadline', () => {
+    bad({ handlerTimeoutMs: 600001 }, 'push.handlerTimeoutMs must be at most 600000');
+    expect(() => assertValidOptions(withPush({ handlerTimeoutMs: 600000 }), 'push')).not.toThrow();
+  });
+
   test('numeric limits must be positive integers', () => {
     bad({ handlerTimeoutMs: -1 }, 'push.handlerTimeoutMs');
     bad({ maxBodyBytes: 1.5 }, 'push.maxBodyBytes');
@@ -115,5 +143,15 @@ describe('assertValidOptions in push mode', () => {
 
   test('pull ignores push options', () => {
     expect(() => assertValidOptions(withPush({ handlerTimeoutMs: -1 }))).not.toThrow();
+    expect(() =>
+      assertValidOptions(
+        withPush({
+          handlerTimeoutMs: 600001,
+          allowedSubscriptions: [''],
+          auth: { allowedServiceAccounts: [undefined] },
+        }),
+        'pull',
+      ),
+    ).not.toThrow();
   });
 });

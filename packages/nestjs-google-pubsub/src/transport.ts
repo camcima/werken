@@ -231,8 +231,12 @@ export class WerkenPubSubTransport
       // Silent name rewriting is exactly the thing that costs an hour to diagnose when someone
       // forgets an env var is set.
       this.logger.warn(
-        `werken: resourcePrefix ${JSON.stringify(prefix)} is active — subscribing to ` +
-          `${JSON.stringify(subscriptionName)}` +
+        `werken: resourcePrefix ${JSON.stringify(prefix)} is active — ` +
+          // Push never subscribes: Pub/Sub calls in, and the name is only the fallback label for
+          // a delivery whose body does not carry its subscription.
+          (this.delivery === 'push'
+            ? `expecting push deliveries for ${JSON.stringify(subscriptionName)}`
+            : `subscribing to ${JSON.stringify(subscriptionName)}`) +
           (deadLetterTopic === undefined
             ? ''
             : ` and dead-lettering to ${JSON.stringify(deadLetterTopic)}`) +

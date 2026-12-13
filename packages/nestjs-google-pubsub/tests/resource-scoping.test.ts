@@ -126,7 +126,31 @@ describe('subscription scoping', () => {
     await listen(transport);
 
     expect(warnings.join('\n')).toMatch(/resourcePrefix/);
-    expect(warnings.join('\n')).toMatch(/alice-orders-consumer/);
+    expect(warnings.join('\n')).toMatch(/subscribing to "alice-orders-consumer"/);
+  });
+
+  // Push never subscribes, so the warning must not claim it does.
+  test('in push mode the warning names the expected subscription without subscribing', async () => {
+    const { client, names } = fakeClient();
+    const transport = new WerkenPubSubTransport({
+      projectId: 'p',
+      subscription: 'orders-consumer',
+      resourcePrefix: 'alice',
+      delivery: 'push',
+      createClient: () => client,
+    });
+    const warnings: string[] = [];
+    vi.spyOn(transport['logger'], 'warn').mockImplementation(
+      (m: unknown) => void warnings.push(String(m)),
+    );
+
+    await listen(transport);
+    await transport.close();
+
+    const text = warnings.join('\n');
+    expect(text).toMatch(/expecting push deliveries for "alice-orders-consumer"/);
+    expect(text).not.toMatch(/subscribing to/);
+    expect(names).toEqual([]);
   });
 });
 
