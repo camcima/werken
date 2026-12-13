@@ -15,6 +15,26 @@ import type { CloudEventContext, IncomingMessage } from './types.js';
 /** What the transport should do with a message once the pipeline has run. */
 export type Outcome = 'ack' | 'nack' | 'dead-letter';
 
+/**
+ * Why a message was nacked, for a caller that has to answer the delivery itself. Pull delivery
+ * only needs the outcome; push delivery must turn a nack into an HTTP status, and a bad request
+ * (which a retry cannot fix) is not the same answer as an unavailable dependency.
+ */
+export type PipelineFailure =
+  | 'invalid-envelope'
+  | 'undecodable'
+  | 'schema-unavailable'
+  | 'idempotency-unavailable'
+  | 'handler-failed'
+  | 'dead-letter-unavailable'
+  | 'unhandled';
+
+/** The outcome, plus the reason when (and only when) it is a nack. */
+export interface PipelineResult {
+  readonly outcome: Outcome;
+  readonly failure?: PipelineFailure;
+}
+
 /** Policy for a message the pipeline refuses to process. */
 export type RejectionPolicy = 'dead-letter' | 'nack' | 'ack';
 
@@ -106,11 +126,21 @@ export class MessagePipeline {
    * This collapses that window in-process; across replicas the store is still the only guard, which
    * is why handlers must remain idempotent regardless.
    */
-  private readonly inProcess = new Map<string, Promise<Outcome>>();
+  private readonly inProcess = new Map<string, Promise<PipelineResult>>();
 
   constructor(private readonly options: MessagePipelineOptions) {}
 
   async handle(message: IncomingMessage): Promise<Outcome> {
+    return (await this.handleDetailed(message)).outcome;
+  }
+
+  /**
+   * `subscription` replaces the configured one for this message alone. A push endpoint serves
+   * whichever subscription the request names, so the context, telemetry and dead-letter record
+   * must carry that name rather than one fixed at construction.
+   */
+  async handleDetailed(message: IncomingMessage, subscription?: string): Promise<PipelineResult> {
+    const sub = subscription ?? this.options.subscription;
     const now = this.options.now ?? (() => new Date());
 
     let envelope: CloudEventEnvelope;
@@ -127,10 +157,12 @@ export class MessagePipeline {
       // and ce-source, so a message whose envelope has not been validated has no identity worth
       // keying on: two malformed messages both carrying an empty ce-id would share one outcome, and
       // the transport would ack both while only the first was ever copied to the dead-letter topic.
-      const outcome = await this.reject(message, {
+      const result = await this.reject(message, {
         policy: this.options.validation?.onInvalidEnvelope ?? 'dead-letter',
         stage: 'envelope',
+        failure: 'invalid-envelope',
         reason: asMessage(error),
+        subscription: sub,
         now,
       });
       // Counted under a sentinel rather than skipped. These are the messages that matter most for
@@ -138,18 +170,18 @@ export class MessagePipeline {
       // garbage look identical to one emitting nothing. No span: there is no envelope to trust,
       // so nothing to parent it on.
       const telemetry = this.options.telemetry;
-      telemetry?.recordReceived(INVALID_ROUTE, this.options.subscription);
-      telemetry?.recordOutcome(INVALID_ROUTE, outcome);
-      return outcome;
+      telemetry?.recordReceived(INVALID_ROUTE, sub);
+      telemetry?.recordOutcome(INVALID_ROUTE, result.outcome);
+      return result;
     }
 
-    if (this.options.idempotencyStore === undefined) return this.run(envelope, message, now);
+    if (this.options.idempotencyStore === undefined) return this.run(envelope, message, now, sub);
 
     const dedupeKey = idempotencyKeyToString(this.keyFor(envelope.source, envelope.id));
     const running = this.inProcess.get(dedupeKey);
     if (running !== undefined) return running;
 
-    const pending = this.run(envelope, message, now).finally(() =>
+    const pending = this.run(envelope, message, now, sub).finally(() =>
       this.inProcess.delete(dedupeKey),
     );
     this.inProcess.set(dedupeKey, pending);
@@ -168,7 +200,8 @@ export class MessagePipeline {
     envelope: CloudEventEnvelope,
     message: IncomingMessage,
     now: () => Date,
-  ): Promise<Outcome> {
+    subscription: string,
+  ): Promise<PipelineResult> {
     const telemetry = this.options.telemetry;
 
     const route = this.options.resolveRoute(envelope.type);
@@ -176,7 +209,7 @@ export class MessagePipeline {
     // so using it would let one misbehaving producer mint unbounded metric series.
     const label = route?.pattern ?? UNMATCHED_ROUTE;
 
-    telemetry?.recordReceived(label, this.options.subscription);
+    telemetry?.recordReceived(label, subscription);
     // Lateness is an operational signal in its own right, not just a debugging aid: for events that
     // routinely arrive long after they happened, its distribution is the thing worth alerting on.
     if (envelope.time !== undefined) telemetry?.recordLateness(label, envelope.time, now());
@@ -185,15 +218,17 @@ export class MessagePipeline {
     // that case is contract drift, and seeing it join the producer's trace is how it gets noticed.
     // It spans the idempotency check, decode, the handler and the idempotency record, parented on
     // ce-traceparent so the werken.decode/werken.handler children join the producer's trace.
-    const work = (): Promise<Outcome | 'skipped_duplicate'> =>
+    const work = (): Promise<PipelineResult | 'skipped_duplicate'> =>
       route === null
         ? this.reject(message, {
             policy: this.options.onUnhandledPattern ?? 'ack',
             stage: 'unhandled',
+            failure: 'unhandled',
             reason: `no handler registered for ${envelope.type}`,
+            subscription,
             now,
           })
-        : this.dispatch(route.handler, label, envelope, message, now);
+        : this.dispatch(route.handler, label, envelope, message, now, subscription);
 
     const result =
       telemetry === undefined
@@ -201,14 +236,14 @@ export class MessagePipeline {
         : await telemetry.withMessageSpan(
             {
               envelope,
-              subscription: this.options.subscription,
+              subscription,
               messageId: message.id,
               route: label,
             },
             work,
           );
-    telemetry?.recordOutcome(label, result);
-    return result === 'skipped_duplicate' ? 'ack' : result;
+    telemetry?.recordOutcome(label, result === 'skipped_duplicate' ? result : result.outcome);
+    return result === 'skipped_duplicate' ? { outcome: 'ack' } : result;
   }
 
   private async dispatch(
@@ -217,13 +252,14 @@ export class MessagePipeline {
     envelope: CloudEventEnvelope,
     message: IncomingMessage,
     now: () => Date,
-  ): Promise<Outcome | 'skipped_duplicate'> {
+    subscription: string,
+  ): Promise<PipelineResult | 'skipped_duplicate'> {
     const telemetry = this.options.telemetry;
     const store = this.options.idempotencyStore;
     const key = this.keyFor(envelope.source, envelope.id);
     // Built before the check so the store can resolve per-message state (a connection, a tenant, a
     // transaction) from the same context the handler will see.
-    const ctx = buildContext(envelope, message, this.options.subscription);
+    const ctx = buildContext(envelope, message, subscription);
     if (store !== undefined) {
       try {
         // Before decode: a duplicate should not pay the decode cost, and a message already
@@ -243,7 +279,7 @@ export class MessagePipeline {
             message,
           ),
         );
-        return 'nack';
+        return { outcome: 'nack', failure: 'idempotency-unavailable' };
       }
     }
 
@@ -263,7 +299,9 @@ export class MessagePipeline {
           ? (this.options.validation?.onSchemaUnavailable ?? 'nack')
           : (this.options.validation?.onDecodeFailure ?? 'dead-letter'),
         stage: 'decode',
+        failure: unavailable ? 'schema-unavailable' : 'undecodable',
         reason: asMessage(error),
+        subscription,
         now,
       });
     }
@@ -275,7 +313,7 @@ export class MessagePipeline {
         : telemetry.withChildSpan('werken.handler', async () => settle(await handler(data, ctx))));
       telemetry?.recordHandlerDuration(label, Date.now() - startedAt);
       await this.record(key, ctx);
-      return 'ack';
+      return { outcome: 'ack' };
     } catch (error) {
       // Recorded here rather than per-branch so a terminal failure counts too — those are often the
       // slowest thing a handler does, and the tail is the reason to keep a histogram at all. Taken
@@ -284,22 +322,24 @@ export class MessagePipeline {
 
       const terminal = asTerminalFailure(error);
       if (terminal !== null) {
-        const outcome = await this.reject(message, {
+        const result = await this.reject(message, {
           policy: 'dead-letter',
           stage: 'handler',
+          failure: 'handler-failed',
           reason: terminal.reason,
           detail: terminal.detail,
+          subscription,
           now,
         });
         // A dead-lettered message is finished with; recording stops a redelivery re-running the
         // handler and publishing a second copy.
-        if (outcome === 'dead-letter') await this.record(key, ctx);
-        return outcome;
+        if (result.outcome === 'dead-letter') await this.record(key, ctx);
+        return result;
       }
       this.options.logger?.error(
         withEventFields(`werken: handler failed: ${asMessage(error)}`, message),
       );
-      return 'nack';
+      return { outcome: 'nack', failure: 'handler-failed' };
     }
   }
 
@@ -349,17 +389,20 @@ export class MessagePipeline {
     rejection: {
       policy: RejectionPolicy;
       stage: DeadLetterStage;
+      /** What a nack here is reported as; unused when the message is acked or dead-lettered. */
+      failure: PipelineFailure;
       reason: string;
       detail?: Record<string, unknown>;
+      subscription: string;
       now: () => Date;
     },
-  ): Promise<Outcome> {
-    const { policy, stage, reason, detail, now } = rejection;
+  ): Promise<PipelineResult> {
+    const { policy, stage, failure, reason, detail, subscription, now } = rejection;
 
-    if (policy === 'ack') return 'ack';
+    if (policy === 'ack') return { outcome: 'ack' };
     if (policy === 'nack') {
       this.options.logger?.warn(withEventFields(`werken: nacking at ${stage}: ${reason}`, message));
-      return 'nack';
+      return { outcome: 'nack', failure };
     }
 
     const publisher = this.options.deadLetterPublisher;
@@ -372,7 +415,7 @@ export class MessagePipeline {
           message,
         ),
       );
-      return 'nack';
+      return { outcome: 'nack', failure };
     }
 
     try {
@@ -380,11 +423,11 @@ export class MessagePipeline {
         message,
         reason,
         stage,
-        subscription: this.options.subscription,
+        subscription,
         timestamp: now(),
         detail,
       });
-      return 'dead-letter';
+      return { outcome: 'dead-letter' };
     } catch (error) {
       // Losing a message is worse than redelivering it.
       this.options.logger?.error(
@@ -393,7 +436,7 @@ export class MessagePipeline {
           message,
         ),
       );
-      return 'nack';
+      return { outcome: 'nack', failure: 'dead-letter-unavailable' };
     }
   }
 }

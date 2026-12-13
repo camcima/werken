@@ -14,6 +14,7 @@
  */
 
 export { MessagePipeline } from './pipeline.js';
+export type { PipelineFailure, PipelineResult } from './pipeline.js';
 export { PatternRouter } from './pattern-router.js';
 export { SchemaRevisionCache } from './schema/cache.js';
 export { AvroCodec, schemaRevisionKey } from './schema/avro-codec.js';
