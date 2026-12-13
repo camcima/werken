@@ -298,6 +298,218 @@ one would require the dead-letter topic to be built with `messageOrdering` and w
 dead-letter publishes per key — a slow path made slower exactly when things are already wrong.
 Redrive tooling reads the attribute and restores order itself.
 
+## Push delivery
+
+By default Werken pulls: it holds a StreamingPull connection open, which needs an instance that is
+always running with CPU allocated outside requests. In push mode Pub/Sub calls your service over
+HTTP instead, so Cloud Run can scale it to zero and bill per request. Handlers, idempotency,
+dead-lettering and tracing are the same code in both modes; choosing one is a deployment setting.
+
+### When to choose push and when pull
+
+| Choose push when                                  | Choose pull when                           |
+| ------------------------------------------------- | ------------------------------------------ |
+| Volume is low or bursty                           | Throughput is sustained                    |
+| You want to scale to zero and pay per request     | You need consumer-side flow control        |
+| Cloud Run's concurrency and max instances suffice | You need exactly-once delivery (pull only) |
+| Handlers finish well inside the ack deadline      | Handlers can outlast the ack deadline      |
+
+Push has no lease extension: the ack deadline (10 minutes at most) is a hard ceiling on a handler.
+Longer work belongs in Cloud Tasks or a Cloud Run job.
+
+### Bootstrap
+
+A push service is an HTTP application with the transport connected as a microservice. This
+bootstrap serves both modes, and `WERKEN_DELIVERY` is the switch. An explicit `delivery` option wins
+over it, and any value but `pull` or `push` fails when the transport is constructed.
+
+```ts
+import { NestFactory } from '@nestjs/core';
+import { WerkenPubSubTransport, useWerkenPush } from '@werken/nestjs-google-pubsub';
+
+const app = await NestFactory.create(AppModule, { bufferLogs: true });
+
+const transport = new WerkenPubSubTransport({
+  projectId: process.env.GCP_PROJECT_ID!,
+  subscription: process.env.PUBSUB_SUBSCRIPTION!,
+  // delivery: 'push' | 'pull'. Defaults to WERKEN_DELIVERY, then 'pull'.
+  deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
+  idempotency: { consumer: 'shipment-dispatch' },
+  push: {
+    auth: {
+      audience: process.env.PUSH_AUDIENCE!,
+      allowedServiceAccounts: [process.env.PUSH_SERVICE_ACCOUNT!],
+    },
+  },
+});
+
+app.connectMicroservice({ strategy: transport });
+app.enableShutdownHooks();
+
+// Before init and listen. See the warning below.
+useWerkenPush(app, transport);
+
+await app.startAllMicroservices();
+await app.listen(process.env.PORT ?? 8080);
+```
+
+In pull mode `useWerkenPush` mounts a route that passes every request on as if it were absent, and
+the `push` block is ignored, so a stale one cannot break a pull deployment.
+
+> [!WARNING]
+> **Call `useWerkenPush` before `app.init()` or `app.listen()`.** The route has to run ahead of
+> Nest's JSON body parser (its 100 kB default refuses real push bodies) and of its not-found
+> handler. Called after `listen()` it throws. Called after `init()` but before `listen()` it is
+> **not detected**: every push gets a silent 404, which Pub/Sub retries until the message
+> dead-letters or expires. Called behind a body parser, the first delivery answers 500 and logs an
+> error naming the fix.
+
+The route is mounted with `app.use`, not as a controller, because a controller's path is fixed at
+class definition while `push.path` is an option, and Nest's JSON parser would run first. This works
+on Express (`@nestjs/platform-express`). On Fastify, mount `transport.pushRequestHandler()`
+yourself; it uses only `node:http` primitives, but it is not tested there.
+
+| Option                             | Default                             | Purpose                                                |
+| ---------------------------------- | ----------------------------------- | ------------------------------------------------------ |
+| `delivery`                         | `WERKEN_DELIVERY`, then `pull`      | `pull` or `push`                                       |
+| `push.path`                        | `/internal/pubsub/push`             | Route to answer on; must start with `/`                |
+| `push.auth.audience`               | none                                | Expected token `aud`; setting it turns verification on |
+| `push.auth.enabled`                | `true` when `audience` is set       | `false` turns verification off                         |
+| `push.auth.allowedServiceAccounts` | none; required when auth is enabled | Allowed `email` claims                                 |
+| `push.auth.verifier`               | Google OIDC verifier                | Replaces the token verifier (tests, escape hatch)      |
+| `push.allowedSubscriptions`        | any                                 | Full or short subscription names allowed to push       |
+| `push.handlerTimeoutMs`            | `60000`                             | Per-delivery deadline; past it the request answers 500 |
+| `push.maxBodyBytes`                | `14 * 1024 * 1024` (14 MiB)         | Largest accepted request body                          |
+
+Invalid push options fail startup. `maxBodyBytes` is 14 MiB rather than 10 MB because a 10 MB message
+is about 13.4 MB once base64-encoded in the wrapped format.
+
+### Formats
+
+The format is detected per request, not configured.
+
+| Format                     | Subscription flags                                   | Werken support                      |
+| -------------------------- | ---------------------------------------------------- | ----------------------------------- |
+| Wrapped (Pub/Sub default)  | none                                                 | Yes, recommended                    |
+| Unwrapped with metadata    | `--push-no-wrapper --push-no-wrapper-write-metadata` | Yes                                 |
+| Unwrapped without metadata | `--push-no-wrapper`                                  | No: 400, it has no id or attributes |
+
+A request with a `ce-specversion` header is unwrapped; otherwise a JSON body is read as wrapped.
+Wrapped is recommended because the message id is always present and attributes are not subject to
+header-size limits. In unwrapped mode only `ce-*` and `googclient_*` headers become attributes, so a
+dead-lettered copy of an unwrapped message loses any other attribute.
+
+Unwrapped metadata comes from `x-goog-pubsub-*` headers. Four of them (message id, publish time,
+subscription name, ordering key) are documented by Google. `x-goog-pubsub-delivery-attempt` is not
+on that page; if Pub/Sub does not send it, `ctx.deliveryAttempt` is 1 in unwrapped mode.
+
+### Status codes
+
+A 2xx acknowledges. Anything else is a nack that Pub/Sub retries per the subscription's retry
+policy. The response is sent only after the handler settles, because under request-based billing the
+instance has no CPU once it has answered.
+
+| Status | When                                                                                              |
+| ------ | ------------------------------------------------------------------------------------------------- |
+| 204    | Handler resolved; duplicate; dead-lettered; unhandled type under the default `onUnhandledPattern` |
+| 400    | Undecodable request, invalid envelope or undecodable body, when the policy nacks                  |
+| 401    | In-app token verification failed                                                                  |
+| 403    | Subscription not in `push.allowedSubscriptions`                                                   |
+| 404    | Push is disabled (pull mode), or the path does not match                                          |
+| 405    | Method other than POST                                                                            |
+| 413    | Body over `push.maxBodyBytes`                                                                     |
+| 500    | Handler threw, timed out, or a dependency was unavailable                                         |
+| 503    | Starting or draining                                                                              |
+
+An invalid envelope or undecodable body follows `validation.onInvalidEnvelope` and
+`onDecodeFailure`, as in pull. With the default `dead-letter` policy and a `deadLetterTopic`, the
+message is copied there and answered 204; it gets 400 only if the policy nacks or no topic exists.
+A request that is not a recognisable push format at all is always 400.
+
+A handler that outlives `handlerTimeoutMs` gets a 500 and keeps running. If it finishes, its
+idempotency marker is still recorded, so the redelivery is acked as a duplicate. A client that hangs
+up mid-handler changes nothing: the handler completes and the marker is recorded.
+
+Each delivery logs one `info` line (`messageId`, `ceType`, `subscription`, `deliveryAttempt`,
+`status`, `outcome`, `durationMs`). Rejections log a warning with a fixed reason code. The
+`Authorization` header, the token and request headers are never logged.
+
+### Authentication
+
+Cloud Run IAM is the primary gate: the service requires authentication, and only the push service
+account holds `roles/run.invoker`. Never deploy a push service with `--allow-unauthenticated`.
+
+Werken can also check the same OIDC token in-app. Setting `push.auth.audience` turns it on, and it
+then requires a valid signature, a Google issuer, the configured audience, and a verified `email` on
+`allowedServiceAccounts`. Verification needs the optional peer `google-auth-library` (`^11.0.0`). It
+is loaded at startup, so a missing install fails startup rather than the first request.
+
+> [!WARNING]
+> **Without `push.auth.audience`, in-app verification is off.** Werken logs a warning at startup and
+> the route is protected only by Cloud Run IAM. If the service is ever deployed with unauthenticated
+> access, anyone can post events to it. In production, set both `push.auth.audience` and
+> `push.auth.allowedServiceAccounts`.
+
+The route is mounted ahead of Nest's guards, interceptors and global prefix, so a global
+authentication guard (an Entra ID JWT guard, say) neither rejects Pub/Sub nor sees the request, and
+`setGlobalPrefix` does not move it. Point the subscription's endpoint at `push.path` exactly.
+
+### Cloud Run settings
+
+- **Request-based billing, minimum instances 0.**
+- **Invoker for the push service account only.** No other principal gets `roles/run.invoker`.
+- **Concurrency and max instances are the only flow control.** Werken adds no queue in push mode.
+- **`push.handlerTimeoutMs` below the subscription's ack deadline**, so Werken answers 500 before
+  Pub/Sub gives up on the request and redelivers anyway.
+
+[`examples/push-infrastructure`](examples/push-infrastructure) has Terraform and the equivalent
+`gcloud` commands.
+
+### Every push subscription needs a dead-letter policy
+
+Push has no permanent-failure status: Werken's 400 and 500 both mean "retry". Poison messages reach
+a dead-letter topic only through the subscription's own dead-letter policy
+(`max_delivery_attempts`). Without one, a message that never succeeds is retried until it expires.
+Werken's `deadLetterTopic` still applies to terminal outcomes Werken decides itself, such as
+`TerminalEventError`.
+
+### Telemetry
+
+A pushed message produces the same consumer span, log line and metrics as a pulled one. The
+producer's `ce-traceparent` is the span's parent when present, since it joins the event's own trace,
+and the active span (the HTTP server span for the request) becomes a link so the request stays
+reachable. With no traceparent the active span is the parent and nothing is linked. The link also
+applies in pull mode when a span happens to be active.
+
+- Push-only series carry `delivery="push"`, and spans carry `werken.delivery`. Pull series have no
+  `delivery` attribute, so existing dashboards are unchanged.
+- `werken.push.rejected` counts requests answered before reaching the pipeline, by `status` and
+  `reason`.
+- Spans carry `messaging.operation.type` and, when known,
+  `messaging.gcp_pubsub.message.delivery_attempt`.
+
+Under request-based billing CPU is throttled between requests, so batched exports can stall and be
+lost. On SIGTERM a push instance force-flushes the tracer and meter providers, bounded to 5 seconds
+or `shutdownDrainTimeoutMs`, whichever is lower. Spans and metrics produced between deliveries are
+otherwise exported only when the exporter's schedule fires while CPU is allocated, so expect them
+late, or at shutdown. Logs go through Nest's `Logger` and are not part of this flush.
+
+### Shutdown in a hybrid app
+
+On SIGTERM the transport answers new pushes 503 and waits for in-flight handlers, up to
+`shutdownDrainTimeoutMs`. But Nest's `app.close()` runs `onModuleDestroy` hooks, then closes the HTTP
+server, and only then closes connected microservices. So in a hybrid app your providers are destroyed
+before the transport drains. Closing the HTTP server does wait for in-flight push responses, which
+`handlerTimeoutMs` bounds, but a handler still running when `onModuleDestroy` fires may find its
+database pool closed. Keep teardown in `onApplicationShutdown`, or make it tolerate late calls.
+
+### IAP and internal ingress
+
+Push requests carry a Google OIDC token, not an IAP session, so a service protected by IAP cannot
+receive them. Run a separate event-receiver service for such a product. Whether a same-project push
+reaches a service with **internal ingress** is not verified by this change; test it before relying
+on it.
+
 ## Documentation
 
 | Guide                                                            | What it covers                                               |
@@ -835,6 +1047,15 @@ expect(harness.deadLettered).toHaveLength(0);
 
 Also available: `emitRaw(attributes, body)` for envelope-level tests, `drain()` to simulate
 shutdown, deterministic clock injection via `now`, and `get(token)` to reach into the module.
+
+To run the same tests over push delivery, pass `delivery: 'push'` or set
+`WERKEN_HARNESS_DELIVERY=push`. The harness then starts a real Nest HTTP app on a loopback port,
+mounts the route with `useWerkenPush` and POSTs each emitted message to it, wrapped by default
+(`pushFormat: 'unwrapped'` for the other format). A 2xx counts as an ack, anything else as a nack.
+Push mode needs `@nestjs/platform-express` installed; the harness does not import it, Nest loads it
+when the app is created, and if it is missing Nest logs the package to install and exits the test
+process. `WERKEN_DELIVERY` is deliberately ignored by the harness, so a variable left set in your
+shell cannot change what a test exercises.
 
 For anything that talks to a real dependency, use an integration test — the Pub/Sub emulator
 supports schemas, so schema resolution, dead-lettering and publishing can all be exercised end to

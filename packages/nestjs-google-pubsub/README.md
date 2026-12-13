@@ -15,6 +15,14 @@ Peer dependencies: `@nestjs/common`, `@nestjs/microservices`, `@google-cloud/pub
 `@opentelemetry/api` and `@nestjs/testing` are optional — without them, telemetry degrades to a
 no-op and the test harness is simply unavailable.
 
+## Push delivery
+
+Besides pulling, the transport can receive Pub/Sub push requests over HTTP (`delivery: 'push'` or
+`WERKEN_DELIVERY=push`), so a service can scale to zero on Cloud Run. Mount the route with
+`useWerkenPush(app, transport)` before `listen()`. Formats, status codes, authentication, Cloud Run
+settings and the shutdown caveat are in the
+[root README](https://github.com/camcima/werken#push-delivery).
+
 ## Quick start
 
 A handler is a controller method. Routing is on `ce-type`, not on the topic or subscription:
