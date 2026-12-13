@@ -1,0 +1,49 @@
+packages/nestjs-google-pubsub/tests/push-parity.test.ts
+  s_765a0758d302aa::t_868a8ddd6bba3e 141-142
+  s_765a0758d302aa::t_870128d43deb6a 218-221
+  s_765a0758d302aa::t_e4e9a2673516c1 103-106,180-181,224-228
+  s_765a0758d302aa::t_b38817d4a7bce7 1-11,13-102,107-113,120-126,129-140,143-177,182-217,222-223,229,235-254
+  s_765a0758d302aa::t_9a79954c428092 114-119
+  s_765a0758d302aa::t_421cf385c165cc 12
+  s_765a0758d302aa::t_b70e166a8d05a6 127-128
+  s_765a0758d302aa::t_d160da6c672075 230-234
+  s_765a0758d302aa::t_9678008969bd98 178-179
+  s_765a0758d302aa::t_ab0c3a773b40c5 255-333,339-346
+  s_765a0758d302aa::t_d06ddf103eff70 334-338
+packages/nestjs-google-pubsub/src/testing/index.ts
+  s_765a0758d302aa::t_485fa5d2304393 8-9
+package.json
+  s_765a0758d302aa::t_d03a27f030cd88 11-12
+packages/nestjs-google-pubsub/src/testing/harness.ts
+  s_765a0758d302aa::t_e4e9a2673516c1 197-198
+  s_765a0758d302aa::t_480356a52981db 2,5,9-12
+  s_765a0758d302aa::t_51f5da896dba6c 425-447,449-465,470
+  s_765a0758d302aa::t_7562517b2f4216 340-355
+  s_765a0758d302aa::t_de859841e1fc58 364
+  s_765a0758d302aa::t_8c44737ece0fc6 448
+  s_765a0758d302aa::t_7f8c6570aca969 87-88
+  s_765a0758d302aa::t_7098a97841ebdd 117-118,121-124
+  s_765a0758d302aa::t_237bb70c2dec5f 42-43
+  s_765a0758d302aa::t_f6a027063c53ac 23-24
+  s_765a0758d302aa::t_8b692f54349ae1 76-86,89-98
+  s_765a0758d302aa::t_f1d870150a217f 309-310,313-315
+  s_765a0758d302aa::t_d837fb9fa37a17 137-196,199-219
+  s_765a0758d302aa::t_94e78b69c3eb70 395-399
+  s_765a0758d302aa::t_4fa07203e54947 229-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af5aa321661c501586004ce6c6131df6f7af5082",
+  "prompts": {},
+  "sessions": {
+    "s_765a0758d302aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19a2026f-bcf8-4068-9637-120b61748501",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
