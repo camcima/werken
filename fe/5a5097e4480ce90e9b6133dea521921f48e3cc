@@ -1,0 +1,19 @@
+.gitignore
+  s_a6c945ddef0446::t_09ef4b2ef978c2 14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fe5a5097e4480ce90e9b6133dea521921f48e3cc",
+  "prompts": {},
+  "sessions": {
+    "s_a6c945ddef0446": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3fce1d7e-f5a7-4634-8e25-4ac9b4601344",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
