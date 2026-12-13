@@ -157,6 +157,9 @@ async function prepare(
     delivery: 'push',
     createClient,
     ...options,
+    // Push refuses to start without an auth decision. Most tests here are about something else, so
+    // they get an explicit `enabled: false` unless they pass a `push.auth` of their own.
+    push: { auth: { enabled: false }, ...options.push },
   });
   const logs = { log: [] as string[], warn: [] as string[], error: [] as string[] };
   for (const level of ['log', 'warn', 'error'] as const) {
@@ -524,8 +527,16 @@ describe('auth wiring', () => {
     expect(createClient).not.toHaveBeenCalled();
   });
 
-  // Ruling R3: with in-app verification off, the route is protected only by Cloud Run IAM. That is
-  // a legitimate deployment, but an operator must not end up there by accident.
+  // Fail closed: leaving push.auth out must not quietly mean "no verification".
+  test('push mode without push.auth fails startup and connects nothing', async () => {
+    const { app, createClient } = await prepare({ push: { auth: undefined } });
+
+    await expect(app.startAllMicroservices()).rejects.toThrow(/push mode needs push\.auth/);
+    expect(createClient).not.toHaveBeenCalled();
+  });
+
+  // With in-app verification off, the route is protected only by Cloud Run IAM. That is a
+  // legitimate deployment, but only by an explicit `enabled: false`, and it is still announced.
   test('startup warns when in-app verification is off, and not when it is on', async () => {
     const off = await bootPush();
     const offWarnings = off.logs.warn.filter((m) => m.includes('token verification is disabled'));

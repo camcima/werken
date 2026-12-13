@@ -93,12 +93,16 @@ export interface FlowControlOptions {
 /** How messages reach the handlers: the transport pulls them, or Pub/Sub pushes them over HTTP. */
 export type DeliveryMode = 'pull' | 'push';
 
-/** Verification of the OIDC token Pub/Sub attaches to each push request. */
+/**
+ * Verification of the OIDC token Pub/Sub attaches to each push request. Required in push mode:
+ * startup refuses a push transport whose `push.auth` neither sets an `audience` nor says
+ * `enabled: false`.
+ */
 export interface PushAuthOptions {
   /**
-   * Default `true` when `audience` is set; `false` turns verification off. A block that sets
-   * `allowedServiceAccounts` or `verifier` without an `audience` is refused at startup unless this
-   * is `false`, since it reads as auth configured while verifying nothing.
+   * Default `true` when `audience` is set. `false` turns verification off, leaving the route
+   * protected only by the Cloud Run service's IAM setting, and is the only way to run push without
+   * an audience.
    */
   enabled?: boolean;
   /** The audience the push subscription's token is minted for. */
@@ -295,7 +299,7 @@ export function resolveDelivery(
 
 /**
  * Applies push defaults. `auth` is undefined when verification is off, which after
- * `assertValidOptions` means `push.auth` was omitted or says `enabled: false`.
+ * `assertValidOptions` means `push.auth` says `enabled: false`.
  */
 export function resolvePushOptions(options: WerkenTransportOptions): ResolvedPushOptions {
   const push = options.push;
@@ -428,8 +432,7 @@ export function assertValidOptions(
   }
 }
 
-function assertValidPushOptions(push: PushOptions | undefined): void {
-  if (push === undefined) return;
+function assertValidPushOptions(push: PushOptions = {}): void {
   positiveInteger('push.handlerTimeoutMs', push.handlerTimeoutMs);
   if (push.handlerTimeoutMs !== undefined && push.handlerTimeoutMs > MAX_PUSH_HANDLER_TIMEOUT_MS) {
     throw new Error(
@@ -448,23 +451,27 @@ function assertValidPushOptions(push: PushOptions | undefined): void {
   // missing variable yields undefined. Neither names anyone, so a list holding one is not the list
   // the operator meant, and it would otherwise only show up as rejected deliveries.
   nonBlankEntries('push.allowedSubscriptions', push.allowedSubscriptions);
-  const auth = push.auth;
-  if (auth === undefined) return;
-  nonBlankEntries('push.auth.allowedServiceAccounts', auth.allowedServiceAccounts);
-  // An audience is what turns auth on, so a block with an allow-list or a verifier but no audience
-  // would leave every request unverified while the config reads as protected. Off has to be said:
-  // by omitting `push.auth`, or with `enabled: false`.
-  if (
-    auth.enabled === undefined &&
-    auth.audience === undefined &&
-    (auth.allowedServiceAccounts !== undefined || auth.verifier !== undefined)
-  ) {
+  // Fail closed. A push route without in-app verification is exactly as safe as the Cloud Run
+  // service's IAM setting, and nothing in this process can see that setting: one
+  // `--allow-unauthenticated` and anyone on the internet can post events to the handlers. So the
+  // choice is never a default — it is either an audience to verify against, or an explicit
+  // `enabled: false` from someone who has made sure IAM is doing the job.
+  const auth = push.auth ?? {};
+  if (auth.enabled === undefined && auth.audience === undefined) {
+    if (auth.allowedServiceAccounts !== undefined || auth.verifier !== undefined) {
+      throw new Error(
+        'werken: push.auth sets allowedServiceAccounts or verifier but no audience, so in-app auth ' +
+          'would be silently off. Set push.auth.audience to verify tokens, or enabled: false to ' +
+          'turn verification off deliberately',
+      );
+    }
     throw new Error(
-      'werken: push.auth sets allowedServiceAccounts or verifier but no audience, so in-app auth ' +
-        'would be silently off. Set push.auth.audience to verify tokens, or enabled: false to ' +
-        'turn verification off deliberately',
+      'werken: push mode needs push.auth — set push.auth.audience and ' +
+        "push.auth.allowedServiceAccounts to verify Pub/Sub's token in-app, or " +
+        'push.auth.enabled: false to rely on Cloud Run IAM alone',
     );
   }
+  nonBlankEntries('push.auth.allowedServiceAccounts', auth.allowedServiceAccounts);
   // Mirrors resolvePushOptions: an audience alone turns auth on.
   if (auth.enabled ?? auth.audience !== undefined) {
     nonBlankString('push.auth.audience', auth.audience);

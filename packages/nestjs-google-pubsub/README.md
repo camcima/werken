@@ -19,7 +19,9 @@ no-op and the test harness is simply unavailable.
 
 Besides pulling, the transport can receive Pub/Sub push requests over HTTP (`delivery: 'push'` or
 `WERKEN_DELIVERY=push`), so a service can scale to zero on Cloud Run. Mount the route with
-`useWerkenPush(app, transport)` before `listen()`. Formats, status codes, authentication, Cloud Run
+`useWerkenPush(app, transport)` before `listen()`. Push mode refuses to start without
+`push.auth`: give it an `audience` to verify tokens in-app, or `enabled: false` to rely on Cloud Run
+IAM alone. Formats, status codes, authentication, Cloud Run
 settings and the shutdown caveat are in the
 [root README](https://github.com/camcima/werken#push-delivery).
 

@@ -369,17 +369,18 @@ class definition while `push.path` is an option, and Nest's JSON parser would ru
 on Express (`@nestjs/platform-express`). On Fastify, mount `transport.pushRequestHandler()`
 yourself; it uses only `node:http` primitives, but it is not tested there.
 
-| Option                             | Default                             | Purpose                                                |
-| ---------------------------------- | ----------------------------------- | ------------------------------------------------------ |
-| `delivery`                         | `WERKEN_DELIVERY`, then `pull`      | `pull` or `push`                                       |
-| `push.path`                        | `/internal/pubsub/push`             | Route to answer on; must start with `/`                |
-| `push.auth.audience`               | none                                | Expected token `aud`; setting it turns verification on |
-| `push.auth.enabled`                | `true` when `audience` is set       | `false` turns verification off                         |
-| `push.auth.allowedServiceAccounts` | none; required when auth is enabled | Allowed `email` claims                                 |
-| `push.auth.verifier`               | Google OIDC verifier                | Replaces the token verifier (tests, escape hatch)      |
-| `push.allowedSubscriptions`        | any                                 | Full or short subscription names allowed to push       |
-| `push.handlerTimeoutMs`            | `60000`                             | Per-delivery deadline; past it the request answers 500 |
-| `push.maxBodyBytes`                | `14 * 1024 * 1024` (14 MiB)         | Largest accepted request body                          |
+| Option                             | Default                             | Purpose                                                     |
+| ---------------------------------- | ----------------------------------- | ----------------------------------------------------------- |
+| `delivery`                         | `WERKEN_DELIVERY`, then `pull`      | `pull` or `push`                                            |
+| `push.path`                        | `/internal/pubsub/push`             | Route to answer on; must start with `/`                     |
+| `push.auth`                        | none; **required in push mode**     | An `audience`, or `enabled: false`; startup refuses neither |
+| `push.auth.audience`               | none                                | Expected token `aud`; setting it turns verification on      |
+| `push.auth.enabled`                | `true` when `audience` is set       | `false` turns verification off deliberately                 |
+| `push.auth.allowedServiceAccounts` | none; required when auth is enabled | Allowed `email` claims                                      |
+| `push.auth.verifier`               | Google OIDC verifier                | Replaces the token verifier (tests, escape hatch)           |
+| `push.allowedSubscriptions`        | any                                 | Full or short subscription names allowed to push            |
+| `push.handlerTimeoutMs`            | `60000`                             | Per-delivery deadline; past it the request answers 500      |
+| `push.maxBodyBytes`                | `14 * 1024 * 1024` (14 MiB)         | Largest accepted request body                               |
 
 Invalid push options fail startup. `maxBodyBytes` is 14 MiB rather than 10 MB because a 10 MB message
 is about 13.4 MB once base64-encoded in the wrapped format.
@@ -445,12 +446,14 @@ then requires a valid signature, a Google issuer, the configured audience, and a
 is loaded at startup, so a missing install fails startup rather than the first request.
 
 > [!WARNING]
-> **Without `push.auth.audience`, in-app verification is off.** Werken logs a warning at startup and
-> the route is protected only by Cloud Run IAM. If the service is ever deployed with unauthenticated
-> access, anyone can post events to it. In production, set both `push.auth.audience` and
-> `push.auth.allowedServiceAccounts`. A `push.auth` block that sets `allowedServiceAccounts` or
-> `verifier` without an `audience` fails startup; to turn verification off, omit `push.auth` or set
-> `enabled: false`.
+> **Push mode fails closed: startup refuses a push transport with no auth decision.** Set
+> `push.auth.audience` and `push.auth.allowedServiceAccounts` to verify tokens in-app, which is the
+> recommended production setup. To rely on Cloud Run IAM alone, you have to say so with
+> `push.auth: { enabled: false }`. Werken then logs a warning at startup, because the route is
+> protected only by the service's IAM setting: if the service is ever deployed with unauthenticated
+> access, anyone can post events to it. A `push.auth` block with neither an `audience` nor
+> `enabled: false` also fails startup, including one that sets only `allowedServiceAccounts` or
+> `verifier`.
 
 The route is mounted ahead of Nest's guards, interceptors and global prefix, so a global
 authentication guard (an Entra ID JWT guard, say) neither rejects Pub/Sub nor sees the request, and
@@ -1103,6 +1106,7 @@ To run the same tests over push delivery, pass `delivery: 'push'` or set
 `WERKEN_HARNESS_DELIVERY=push`. The harness then starts a real Nest HTTP app on a loopback port,
 mounts the route with `useWerkenPush` and POSTs each emitted message to it, wrapped by default
 (`pushFormat: 'unwrapped'` for the other format). A 2xx counts as an ack, anything else as a nack.
+The harness configures `push.auth: { enabled: false }`, since it sends no Pub/Sub token.
 Push mode needs `@nestjs/platform-express` installed; the harness does not import it, Nest loads it
 when the app is created, and if it is missing Nest logs the package to install and exits the test
 process. `WERKEN_DELIVERY` is deliberately ignored by the harness, so a variable left set in your

@@ -137,6 +137,7 @@ describe('subscription scoping', () => {
       subscription: 'orders-consumer',
       resourcePrefix: 'alice',
       delivery: 'push',
+      push: { auth: { enabled: false } },
       createClient: () => client,
     });
     const warnings: string[] = [];

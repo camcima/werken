@@ -310,6 +310,10 @@ export async function createWerkenTestHarness(
       projectId: PROJECT,
       subscription: SUBSCRIPTION,
       delivery,
+      // Push mode refuses to start without an explicit auth decision. The harness delivers from
+      // inside the test process with no Pub/Sub token to verify, so off is the honest choice here;
+      // token verification has its own tests. Pull ignores the block.
+      push: { auth: { enabled: false } },
       // A topic name is always configured so dead-lettering is exercised by default; assertions
       // read harness.deadLettered rather than a real broker.
       deadLetterTopic: 'werken-harness-dead-letters',

@@ -103,6 +103,13 @@ describe('assertValidOptions in push mode', () => {
     bad({ auth: { verifier: { verify: async () => ({}) } } }, 'in-app auth would be silently off');
   });
 
+  test('push mode refuses to start without an auth decision', () => {
+    const missing = 'push mode needs push.auth';
+    expect(() => assertValidOptions(valid, 'push')).toThrow(missing);
+    bad({ path: '/p' }, missing);
+    bad({ auth: {} }, missing);
+  });
+
   test('auth can be turned off deliberately', () => {
     expect(() =>
       assertValidOptions(
@@ -110,12 +117,16 @@ describe('assertValidOptions in push mode', () => {
         'push',
       ),
     ).not.toThrow();
-    expect(() => assertValidOptions(withPush({ path: '/p' }), 'push')).not.toThrow();
+    expect(() =>
+      assertValidOptions(withPush({ path: '/p', auth: { enabled: false } }), 'push'),
+    ).not.toThrow();
   });
 
   test('the handler timeout is capped at the maximum ack deadline', () => {
     bad({ handlerTimeoutMs: 600001 }, 'push.handlerTimeoutMs must be at most 600000');
-    expect(() => assertValidOptions(withPush({ handlerTimeoutMs: 600000 }), 'push')).not.toThrow();
+    expect(() =>
+      assertValidOptions(withPush({ handlerTimeoutMs: 600000, auth: { enabled: false } }), 'push'),
+    ).not.toThrow();
   });
 
   test('numeric limits must be positive integers', () => {
@@ -138,7 +149,6 @@ describe('assertValidOptions in push mode', () => {
         'push',
       ),
     ).not.toThrow();
-    expect(() => assertValidOptions(valid, 'push')).not.toThrow();
   });
 
   test('pull ignores push options', () => {

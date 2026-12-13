@@ -307,12 +307,14 @@ export class WerkenPubSubTransport
   private startPush(): void {
     const { auth } = resolvePushOptions(this.options);
     if (auth === undefined) {
-      // Off is a legitimate deployment, but only behind Cloud Run's own authentication. Ending up
-      // there by omission leaves an endpoint anyone can post events to, so it is said out loud.
+      // Only reachable through an explicit `enabled: false` — validation refuses an omitted
+      // `push.auth`. Still said at startup: the safety of the route now rests on a Cloud Run
+      // setting this process cannot see, and whoever reads the logs may not be who wrote the config.
       this.logger.warn(
-        'werken: push in-app token verification is disabled. The push route is protected only if ' +
-          'the Cloud Run service requires authentication (IAM Invoker); set push.auth.audience and ' +
-          'push.auth.allowedServiceAccounts to verify tokens in-app.',
+        'werken: push in-app token verification is disabled (push.auth.enabled: false). The push ' +
+          'route is protected only if the Cloud Run service requires authentication (IAM ' +
+          'Invoker); set push.auth.audience and push.auth.allowedServiceAccounts to verify tokens ' +
+          'in-app.',
       );
     } else {
       this.pushVerifier = auth.verifier ?? createGoogleOidcVerifier();
