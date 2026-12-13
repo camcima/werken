@@ -1,11 +1,15 @@
 import { EventEmitter } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import { Test } from '@nestjs/testing';
 import type { TestingModuleBuilder } from '@nestjs/testing';
-import type { INestMicroservice } from '@nestjs/common';
+import type { INestApplication, INestMicroservice } from '@nestjs/common';
 import { toPubSubAttributes } from '@werken/cloudevents';
 import { WerkenPubSubTransport } from '../transport.js';
 import { InMemoryIdempotencyStore } from '../idempotency.js';
-import type { WerkenTransportOptions } from '../options.js';
+import { useWerkenPush } from '../push/mount.js';
+import { PUSH_METADATA_HEADERS } from '../push/decode.js';
+import type { PushFormat } from '../push/decode.js';
+import type { DeliveryMode, WerkenTransportOptions } from '../options.js';
 import type { PubSubClientLike, SubscriptionLike } from '../options.js';
 import type { DeadLetterStage } from '../dead-letter.js';
 import type { IncomingMessage } from '../types.js';
@@ -16,6 +20,8 @@ export interface HarnessRecord {
   readonly id: string;
   readonly attributes: Readonly<Record<string, string>>;
   readonly body: string;
+  /** The HTTP status the push route answered: 2xx is an ack, anything else a nack. Push only. */
+  readonly status?: number;
 }
 
 export interface DeadLetteredRecord extends HarnessRecord {
@@ -33,6 +39,8 @@ export interface EmitOptions {
   readonly deliveryAttempt?: number;
   readonly orderingKey?: string;
   readonly extensions?: Record<string, string>;
+  /** Push only: the request format for this one message, overriding the harness's `pushFormat`. */
+  readonly pushFormat?: PushFormat;
 }
 
 export interface WerkenTestHarnessOptions {
@@ -65,6 +73,29 @@ export interface WerkenTestHarnessOptions {
   readonly onUnhandledPattern?: WerkenTransportOptions['onUnhandledPattern'];
   /** Duplicate suppression. Defaults to a fresh in-memory store per harness. */
   readonly idempotency?: WerkenTransportOptions['idempotency'];
+  /**
+   * How messages reach the handlers. `pull` (the default) feeds an in-memory subscription. `push`
+   * starts a real Nest HTTP application on a loopback port, mounts the push route with
+   * `useWerkenPush`, and POSTs every emitted message to it as Pub/Sub would, so the same handler
+   * suite can run in either mode.
+   *
+   * Falls back to `WERKEN_HARNESS_DELIVERY`, then `pull`. The transport's own `WERKEN_DELIVERY` is
+   * deliberately not consulted: it configures deployments, and one left set in a developer's shell
+   * must not quietly change what a test exercises.
+   *
+   * Push mode needs `@nestjs/platform-express` installed. The harness does not import it; Nest
+   * loads it when the HTTP application is created and, if it is missing, logs the package to
+   * install and exits the process — so a test run dies rather than failing one test.
+   */
+  readonly delivery?: DeliveryMode;
+  /**
+   * Push only: the request format, default `wrapped`. `unwrapped` sends the body raw and the
+   * attributes as HTTP headers, which narrows what a message can carry exactly as it does in
+   * production: only `ce-*` and `googclient_*` attributes survive, header names are lower-cased,
+   * an envelope without `ce-specversion` is not recognised as unwrapped at all, and a value holding
+   * a line break cannot be sent.
+   */
+  readonly pushFormat?: PushFormat;
 }
 
 export interface WerkenTestHarness {
@@ -83,9 +114,14 @@ export interface WerkenTestHarness {
   readonly nacked: readonly HarnessRecord[];
   /** Messages the pipeline sent to the dead-letter topic, with the reason and stage. */
   readonly deadLettered: readonly DeadLetteredRecord[];
+  /** Push only: where emitted messages are POSTed, for driving the route with a hand-built request. */
+  readonly pushUrl?: string;
   /** Resolve a provider from the testing module — useful for asserting on fakes. */
   get<T>(token: unknown): T;
-  /** Simulate the shutdown drain: stop taking messages and wait for in-flight handlers. */
+  /**
+   * Simulate the shutdown drain: stop taking messages and wait for in-flight handlers. In push mode
+   * a request still running at the drain timeout is answered 503 and recorded as nacked.
+   */
   drain(): Promise<void>;
   close(): Promise<void>;
 }
@@ -98,6 +134,89 @@ class InMemorySubscription extends EventEmitter implements SubscriptionLike {
 }
 
 const DEFAULT_SOURCE = 'https://harness.test/consumer';
+const PROJECT = 'werken-harness';
+const SUBSCRIPTION = 'werken-harness-subscription';
+/**
+ * The resource name push requests carry. Its short name is the pull subscription's, so the context
+ * and the spans name the same subscription in both modes.
+ */
+const PUSH_SUBSCRIPTION = `projects/${PROJECT}/subscriptions/${SUBSCRIPTION}`;
+const DELIVERY_MODES: readonly DeliveryMode[] = ['pull', 'push'];
+
+/** The harness's own mode override; unset and empty both mean "not chosen". */
+function harnessEnvDelivery(): DeliveryMode | undefined {
+  const value = process.env.WERKEN_HARNESS_DELIVERY;
+  if (value === undefined || value === '') return undefined;
+  // Refused rather than ignored: a typo such as `psuh` would otherwise run the whole suite in pull
+  // mode while whoever ran it believes push is covered.
+  if (!DELIVERY_MODES.includes(value as DeliveryMode)) {
+    throw new Error(
+      `werken: WERKEN_HARNESS_DELIVERY must be one of ${DELIVERY_MODES.join(', ')}, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value as DeliveryMode;
+}
+
+interface PushMetadata {
+  readonly messageId: string;
+  readonly publishTime: Date;
+  readonly deliveryAttempt: number;
+  readonly orderingKey: string;
+}
+
+/** The attribute namespaces the unwrapped decoder reads back from headers. */
+const ATTRIBUTE_HEADER = /^(?:ce-|googclient_)/;
+
+/**
+ * Builds the HTTP request Pub/Sub would send for one message, in the shapes the decoder's tests pin.
+ *
+ * Unwrapped header values are sent as their UTF-8 bytes, as Pub/Sub sends them. `fetch` writes each
+ * character of a header string as one latin1 byte and refuses anything above U+00FF, so handing it
+ * `Zürich` unchanged would put a byte on the wire that the decoder, rightly reading UTF-8, turns
+ * into a replacement character — a harness-only failure that production would never show.
+ *
+ * Only attributes the decoder reads are sent as headers. Anything else would be dropped on arrival
+ * anyway, and an attribute that happened to be named like an HTTP header (`content-length`, `host`)
+ * would corrupt the request rather than test anything.
+ */
+function toPushRequest(
+  attributes: Record<string, string>,
+  body: Buffer,
+  extra: PushMetadata,
+  format: PushFormat,
+): { headers: Record<string, string>; body: string | Uint8Array } {
+  if (format === 'unwrapped') {
+    const headers: Record<string, string> = {};
+    const entries: Array<[string, string]> = [
+      [PUSH_METADATA_HEADERS.messageId, extra.messageId],
+      [PUSH_METADATA_HEADERS.publishTime, extra.publishTime.toISOString()],
+      [PUSH_METADATA_HEADERS.subscription, PUSH_SUBSCRIPTION],
+      [PUSH_METADATA_HEADERS.deliveryAttempt, String(extra.deliveryAttempt)],
+      ...Object.entries(attributes).filter(([name]) => ATTRIBUTE_HEADER.test(name)),
+    ];
+    if (extra.orderingKey !== '')
+      entries.push([PUSH_METADATA_HEADERS.orderingKey, extra.orderingKey]);
+    for (const [name, value] of entries) {
+      headers[name] = Buffer.from(value, 'utf8').toString('latin1');
+    }
+    return { headers, body: new Uint8Array(body) };
+  }
+
+  return {
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      message: {
+        data: body.toString('base64'),
+        attributes,
+        messageId: extra.messageId,
+        publishTime: extra.publishTime.toISOString(),
+        ...(extra.orderingKey === '' ? {} : { orderingKey: extra.orderingKey }),
+      },
+      subscription: PUSH_SUBSCRIPTION,
+      deliveryAttempt: extra.deliveryAttempt,
+    }),
+  };
+}
 
 export async function createWerkenTestHarness(
   options: WerkenTestHarnessOptions,
@@ -107,6 +226,10 @@ export async function createWerkenTestHarness(
   const deadLettered: DeadLetteredRecord[] = [];
   const now = options.now ?? (() => new Date());
   const source = options.source ?? DEFAULT_SOURCE;
+  // Resolved before anything is built, so an invalid WERKEN_HARNESS_DELIVERY has nothing to clean
+  // up. Always passed to the transport explicitly, which keeps WERKEN_DELIVERY out of the decision.
+  const delivery = options.delivery ?? harnessEnvDelivery() ?? 'pull';
+  const defaultPushFormat = options.pushFormat ?? 'wrapped';
 
   const subscription = new InMemorySubscription();
   /**
@@ -183,11 +306,13 @@ export async function createWerkenTestHarness(
   // so nothing else could close the module it had already initialised: its onModuleDestroy hooks
   // would never run, and whatever pools or timers its providers hold would outlive the test.
   let transport: WerkenPubSubTransport;
-  let app: INestMicroservice | undefined;
+  let app: INestMicroservice | INestApplication | undefined;
+  let pushUrl: string | undefined;
   try {
     transport = new WerkenPubSubTransport({
-      projectId: 'werken-harness',
-      subscription: 'werken-harness-subscription',
+      projectId: PROJECT,
+      subscription: SUBSCRIPTION,
+      delivery,
       // A topic name is always configured so dead-lettering is exercised by default; assertions
       // read harness.deadLettered rather than a real broker.
       deadLetterTopic: 'werken-harness-dead-letters',
@@ -212,8 +337,22 @@ export async function createWerkenTestHarness(
 
     // Going through a real microservice is what makes the harness faithful: Nest discovers
     // @EventPattern handlers and resolves @Payload/@Ctx exactly as it would in production.
-    app = moduleRef.createNestMicroservice({ strategy: transport });
-    await app.listen();
+    if (transport.delivery === 'push') {
+      // The production bootstrap, step for step: a hybrid app with the transport connected, the
+      // route mounted before listen() (any later and Nest's not-found handler answers every push
+      // 404), and a real server, so each request crosses the same HTTP stack Pub/Sub's would.
+      const http = moduleRef.createNestApplication({ logger: false });
+      app = http;
+      http.connectMicroservice({ strategy: transport });
+      useWerkenPush(http, transport);
+      await http.startAllMicroservices();
+      await http.listen(0, '127.0.0.1');
+      const { port } = (http.getHttpServer() as { address(): AddressInfo }).address();
+      pushUrl = `http://127.0.0.1:${port}${transport.pushPath}`;
+    } else {
+      app = moduleRef.createNestMicroservice({ strategy: transport });
+      await app.listen();
+    }
   } catch (error) {
     try {
       await (app === undefined ? moduleRef.close() : app.close());
@@ -222,7 +361,7 @@ export async function createWerkenTestHarness(
     }
     throw error;
   }
-  const started: INestMicroservice = app;
+  const started: INestMicroservice | INestApplication = app;
 
   let sequence = 0;
   let stopped: 'drained' | 'closed' | undefined;
@@ -253,6 +392,11 @@ export async function createWerkenTestHarness(
     if (queue === undefined) inFlight.set(key, [record]);
     else queue.push(record);
 
+    if (pushUrl !== undefined) {
+      await post(pushUrl, key, record, attributes, body, extra);
+      return;
+    }
+
     const settled = new Promise<void>((resolve) => {
       const message: IncomingMessage = {
         id: record.id,
@@ -278,10 +422,52 @@ export async function createWerkenTestHarness(
     await settled;
   }
 
+  /**
+   * Delivers one message over HTTP. The status is the acknowledgement, as it is for Pub/Sub, so the
+   * record is filed only once the response has arrived — by which point any dead-letter the request
+   * caused has already been attributed from the in-flight queue.
+   */
+  async function post(
+    url: string,
+    key: string,
+    record: HarnessRecord,
+    attributes: Record<string, string>,
+    body: Buffer,
+    extra: EmitOptions,
+  ): Promise<void> {
+    const request = toPushRequest(
+      attributes,
+      body,
+      {
+        // Pub/Sub assigns every message an id whatever the envelope says, so an empty ce-id from
+        // emitRaw must not become a request the route refuses for missing metadata.
+        messageId: record.id === '' ? 'harness-message' : record.id,
+        publishTime: now(),
+        // Sent even when not chosen, matching the pull default of 1: the decoder leaves an absent
+        // attempt undefined, which would drop it from the spans in push mode alone.
+        deliveryAttempt: extra.deliveryAttempt ?? 1,
+        orderingKey: extra.orderingKey ?? '',
+      },
+      extra.pushFormat ?? defaultPushFormat,
+    );
+
+    let status: number;
+    try {
+      const response = await fetch(url, { method: 'POST', ...request });
+      // Read to the end so the keep-alive connection is released now rather than held until close().
+      await response.arrayBuffer();
+      status = response.status;
+    } finally {
+      evict(key, record);
+    }
+    (status >= 200 && status < 300 ? acked : nacked).push({ ...record, status });
+  }
+
   return {
     acked,
     nacked,
     deadLettered,
+    pushUrl,
 
     async emit(type, data, emitOptions = {}) {
       const attributes = toPubSubAttributes({
