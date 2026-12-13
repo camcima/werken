@@ -1,0 +1,42 @@
+packages/nestjs-google-pubsub/tests/resource-scoping.test.ts
+  s_765a0758d302aa::t_5ef70e0b2c81ec 140
+README.md
+  s_765a0758d302aa::t_62e9547b6f3cce 376
+  s_765a0758d302aa::t_3649826d923876 372-375,377-383
+  s_765a0758d302aa::t_cbd2feaa3cfb23 449-456
+  s_765a0758d302aa::t_accc0ad4dca198 1109
+packages/nestjs-google-pubsub/src/testing/harness.ts
+  s_765a0758d302aa::t_878587644ba86c 313-316
+packages/nestjs-google-pubsub/README.md
+  s_765a0758d302aa::t_5ee492d9af04c2 22-24
+packages/nestjs-google-pubsub/src/transport.ts
+  s_765a0758d302aa::t_2509a051dc53e2 310-312,314-317
+packages/nestjs-google-pubsub/tests/push-transport.test.ts
+  s_765a0758d302aa::t_19c8456305520b 160-162
+  s_765a0758d302aa::t_eb7cfb6c4de1f9 530-539
+packages/nestjs-google-pubsub/src/options.ts
+  s_765a0758d302aa::t_6dd69b6525ada7 454-467,469-471
+  s_765a0758d302aa::t_321648e691165d 435
+  s_765a0758d302aa::t_150983e9e1c608 302
+  s_765a0758d302aa::t_ecd088e37b4534 96-100,103-105
+  s_765a0758d302aa::t_8147260e24c5d9 474
+packages/nestjs-google-pubsub/tests/push-options.test.ts
+  s_765a0758d302aa::t_3649826d923876 128
+  s_765a0758d302aa::t_0092a2b4bf7bc7 106-112,120-122,127,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb18c29ec8b1f7ada2e6f7ed149526472b534de3",
+  "prompts": {},
+  "sessions": {
+    "s_765a0758d302aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19a2026f-bcf8-4068-9637-120b61748501",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
