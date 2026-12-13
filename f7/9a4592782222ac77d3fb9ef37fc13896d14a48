@@ -1,0 +1,24 @@
+packages/nestjs-google-pubsub/src/transport.ts
+  s_765a0758d302aa::t_407aecb5f1d4f4 89-90,96,113,542,716
+packages/nestjs-google-pubsub/tests/push-transport.test.ts
+  s_765a0758d302aa::t_d7bfba0c819454 123,153,158,168,388-410,508,513-514,518,523-524
+packages/nestjs-google-pubsub/src/push/mount.ts
+  s_765a0758d302aa::t_2c98af936bc72e 14-19,28-31,34-37
+  s_765a0758d302aa::t_94dab20dbbee54 32-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f79a4592782222ac77d3fb9ef37fc13896d14a48",
+  "prompts": {},
+  "sessions": {
+    "s_765a0758d302aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19a2026f-bcf8-4068-9637-120b61748501",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
