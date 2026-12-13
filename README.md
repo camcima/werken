@@ -50,6 +50,148 @@ export class ShipmentEventsConsumer {
 Returning acks. Throwing nacks. `TerminalEventError` dead-letters. Everything else — decoding,
 de-duplication, tracing, draining — happens around the handler.
 
+**On this page:** [What is CloudEvents?](#what-is-cloudevents) ·
+[Why adopt it](#why-adopt-cloudevents) · [What Werken does for you](#what-werken-does-for-you) ·
+[How it works](#how-it-works) · [Features](#features) · [Quick start](#quick-start) ·
+[Message pipeline](#message-pipeline) · [Push delivery](#push-delivery) ·
+[Idempotency](#idempotency) · [Routing](#routing) · [Schemas](#schemas) · [Testing](#testing) ·
+[Publishing](#publishing) · [Observability](#observability)
+
+## What is CloudEvents?
+
+[CloudEvents](https://cloudevents.io/) is a specification from the Cloud Native Computing
+Foundation (a graduated CNCF project) for describing events in a common way. It does not dictate
+your payload. It standardises the small set of metadata every event needs anyway: what happened,
+where, when, and a unique identity.
+
+| Attribute         | Required | Meaning                                                                |
+| ----------------- | -------- | ---------------------------------------------------------------------- |
+| `specversion`     | yes      | The CloudEvents version, `1.0`                                         |
+| `id`              | yes      | Unique within the source; together with `source`, the event's identity |
+| `source`          | yes      | The system the event came from, as a URI-reference                     |
+| `type`            | yes      | What happened, e.g. `com.example.order.placed.v1`                      |
+| `time`            | no       | When it happened                                                       |
+| `subject`         | no       | The thing it happened to, e.g. an order id                             |
+| `datacontenttype` | no       | How the payload is encoded: JSON, Avro, protobuf, …                    |
+| `dataschema`      | no       | The schema the payload follows                                         |
+
+On Pub/Sub, CloudEvents uses **binary content mode**: each attribute becomes a `ce-`-prefixed
+message attribute, and the message body is your payload, byte for byte. Nothing wraps your data.
+
+```mermaid
+flowchart LR
+  subgraph attrs["Attributes = envelope"]
+    direction TB
+    a1["ce-specversion = 1.0"] ~~~ a2["ce-id = 0193b1c4-7e2a-7000-…"]
+    a2 ~~~ a3["ce-source = orders-service"]
+    a3 ~~~ a4["ce-type = com.example.order.placed.v1"]
+    a4 ~~~ a5["ce-time, ce-subject, ce-traceparent, …"]
+  end
+  subgraph body["Body = your payload"]
+    b1["{ orderId: 'abc', total: 42 }<br/>JSON, Avro or protobuf bytes"]
+  end
+  attrs ~~~ body
+```
+
+## Why adopt CloudEvents
+
+- **One shape for every event.** Every team's events carry the same metadata under the same names.
+  A consumer never has to learn a producer's home-grown envelope before it can route or log a
+  message.
+- **Route without opening the payload.** `type` says what happened, so a consumer picks a handler
+  from an attribute. It never has to parse a body it may not even be able to read.
+- **Deduplication comes for free.** `source` plus `id` identifies an event uniquely, which is
+  exactly the key an at-least-once system like Pub/Sub needs to suppress redeliveries.
+- **Traces that cross services.** The distributed tracing extension carries the W3C
+  `traceparent`, so a consumer's span continues the producer's trace instead of starting a new one.
+- **Your payload stays yours.** `datacontenttype` and `dataschema` describe the bytes rather than
+  replace them. JSON, Avro and protobuf all fit.
+- **Portable across languages and platforms.** There are official SDKs for Go, Java, JavaScript,
+  Python, C#, Rust and more, and platforms such as Knative Eventing, Google Eventarc and Azure Event
+  Grid speak CloudEvents natively. An event you publish today can be read by tools you have not
+  chosen yet.
+- **Adoption is cheap.** In binary mode it is four message attributes. Producers do not restructure
+  their payloads.
+
+## What Werken does for you
+
+Adopting CloudEvents on Pub/Sub by hand means writing the same infrastructure in every consumer:
+parsing and validating the envelope, routing on `ce-type`, suppressing duplicates, decoding Avro,
+dead-lettering poison messages, continuing traces, draining on shutdown. Werken is that
+infrastructure, packaged as a NestJS transport. You write the handler; Werken does the rest.
+
+| Concern         | On your own                                                              | With Werken                                                                  |
+| --------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| Envelope        | Parse `ce-*` attributes, validate required fields and timestamps         | Validated before your code runs; invalid messages follow a policy you choose |
+| Routing         | A `switch` on the type string, kept in sync by hand                      | `@EventPattern('com.example.order.placed.v1')`, with wildcards               |
+| Duplicates      | Design a store, pick the key, get the ordering of check and record right | Pluggable store keyed on consumer, `source` and `id`; Postgres built in      |
+| Payload         | JSON parsing, or Avro writer/reader schema resolution and caching        | Plain JSON, or Avro resolved against the Pub/Sub Schema Service              |
+| Poison messages | Retry until the subscription gives up                                    | `TerminalEventError` dead-letters at once, with the reason and provenance    |
+| Tracing         | Extract `traceparent`, start and end spans, record metrics               | One consumer span per message continuing the producer's trace, plus metrics  |
+| Shutdown        | Stop pulling, wait for in-flight work, nack the rest                     | Graceful drain on `SIGTERM`                                                  |
+| Cloud Run push  | An HTTP endpoint, token checks, status codes that mean ack or nack       | `useWerkenPush(app, transport)`; same handlers as pull                       |
+| Publishing      | Generate ids and times, set attributes, propagate the trace              | `createEventPublisher` stamps all of it                                      |
+| Testing         | An emulator, or mocks of the SDK                                         | An in-memory harness with real Nest DI, in pull or push mode                 |
+
+## How it works
+
+Werken sits between Pub/Sub and your Nest controllers. Messages arrive by pull (a long-lived
+StreamingPull connection) or by push (Pub/Sub calls an HTTP route), and both enter the same
+pipeline. What your handler does decides the outcome.
+
+```mermaid
+flowchart LR
+  P["Producer<br/>createEventPublisher"] -->|"ce-* attributes + payload"| T[("Pub/Sub topic")]
+  T --> S["Subscription"]
+  S -->|"pull: StreamingPull"| W
+  S -->|"push: HTTPS + OIDC token"| W
+  subgraph W["Werken transport"]
+    direction TB
+    E["Validate the envelope"] --> R["Route on ce-type"]
+    R --> I["Skip duplicates"]
+    I --> D["Decode JSON or Avro"]
+  end
+  W --> H["Your @EventPattern handler"]
+  W -.-> DLT[("Dead-letter topic")]
+  W -.-> IS[("Idempotency store")]
+  W -.-> OT["OpenTelemetry"]
+```
+
+One event's journey, end to end:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Pub as Publisher
+  participant PS as Pub/Sub
+  participant W as Werken
+  participant St as Idempotency store
+  participant H as Your handler
+  Pub->>PS: publish(type, data), stamping ce-id, ce-time and traceparent
+  PS->>W: deliver, by pull or push
+  W->>W: validate the envelope, find the handler for ce-type
+  W->>St: already processed? (consumer, source, id)
+  alt seen before
+    W-->>PS: ack as a skipped duplicate
+  else new
+    W->>W: decode the payload
+    W->>H: handler(data, ctx)
+    alt returns
+      H-->>W: done
+      W->>St: record as processed
+      W-->>PS: ack
+    else throws
+      H-->>W: error
+      W-->>PS: nack, Pub/Sub redelivers
+    else throws TerminalEventError
+      H-->>W: terminal
+      W->>W: publish to the dead-letter topic
+      W->>St: record as processed
+      W-->>PS: ack
+    end
+  end
+```
+
 ## Features
 
 - **CloudEvents 1.0 on the wire** — binary content mode, so any CloudEvents consumer in any language
@@ -70,6 +212,11 @@ de-duplication, tracing, draining — happens around the handler.
 - **OpenTelemetry** — one `CONSUMER` span per message continuing the producer's trace, child spans
   for decode and handler, and eight metrics including event lateness. Optional peer dependency;
   degrades to a no-op when absent.
+- **Pull or push** — pull over StreamingPull for sustained throughput, or receive Pub/Sub push
+  requests over HTTP so Cloud Run can scale to zero. One option or environment variable switches
+  between them; handlers do not change.
+- **A publisher that speaks the same contract** — `createEventPublisher` generates time-ordered ids,
+  stamps `ce-time`, propagates the trace and resolves the topic from the event type.
 - **Graceful drain** — on `SIGTERM`, stops taking work, waits out in-flight handlers, then nacks the
   remainder so they are redelivered promptly rather than waiting for the ack deadline to lapse.
 - **Testable without GCP** — an in-memory harness with real Nest DI. No broker, no credentials, no
@@ -213,17 +360,22 @@ naive transport, and both took real work to defeat:
 
 Every message passes through these stages. Any stage can terminate it with an outcome.
 
-```
-receive
-  → parse envelope        invalid → validation.onInvalidEnvelope (default dead-letter)
-  → resolve handler       none    → onUnhandledPattern (default ack)
-  → open telemetry span   parented on ce-traceparent
-  → idempotency check     already processed → ack, count as skipped duplicate
-  → decode payload        failure → validation.onDecodeFailure (default dead-letter)
-                          writer schema unfetchable → validation.onSchemaUnavailable (default nack)
-  → invoke handler        lease extension running
-  → record idempotency
-  → outcome               ack | nack | dead-letter
+```mermaid
+flowchart TD
+  A["Receive"] --> B{"Valid envelope?"}
+  B -- no --> B1["validation.onInvalidEnvelope<br/>default: dead-letter"]
+  B -- yes --> C{"Handler for ce-type?"}
+  C -- no --> C1["onUnhandledPattern<br/>default: ack"]
+  C -- yes --> D["Open the CONSUMER span<br/>parented on ce-traceparent"]
+  D --> E{"Already processed?"}
+  E -- yes --> E1["Ack, counted as a skipped duplicate"]
+  E -- no --> F{"Payload decodes?"}
+  F -- "body unreadable" --> F1["validation.onDecodeFailure<br/>default: dead-letter"]
+  F -- "writer schema unfetchable" --> F2["validation.onSchemaUnavailable<br/>default: nack"]
+  F -- yes --> G["Invoke the handler"]
+  G -- returns --> G1["Record idempotency, then ack"]
+  G -- throws --> G2["Nack, Pub/Sub redelivers"]
+  G -- "throws TerminalEventError" --> G3["Dead-letter, record, then ack"]
 ```
 
 Decode has two policies rather than one because it can fail for two unrelated reasons. A body this
@@ -304,6 +456,20 @@ By default Werken pulls: it holds a StreamingPull connection open, which needs a
 always running with CPU allocated outside requests. In push mode Pub/Sub calls your service over
 HTTP instead, so Cloud Run can scale it to zero and bill per request. Handlers, idempotency,
 dead-lettering and tracing are the same code in both modes; choosing one is a deployment setting.
+
+```mermaid
+flowchart LR
+  subgraph pull["Pull: an always-on worker"]
+    S1["Subscription"] -->|"StreamingPull"| W1["WerkenPubSubTransport"]
+  end
+  subgraph push["Push: scales to zero"]
+    S2["Subscription"] -->|"HTTPS POST + OIDC token"| IAM["Cloud Run IAM"]
+    IAM --> R["Route mounted by useWerkenPush"]
+    R --> W2["WerkenPubSubTransport"]
+  end
+  W1 --> P["Same pipeline, same handlers"]
+  W2 --> P
+```
 
 ### When to choose push and when pull
 
@@ -1404,6 +1570,13 @@ message.**
 | `werken.messages.inflight`      | up-down counter | `subscription`          |
 | `werken.event.lateness`         | histogram       | `route`                 |
 | `werken.event.lateness.skipped` | counter         | `route`, `reason`       |
+| `werken.push.rejected`          | counter         | `status`, `reason`      |
+
+In push mode, `received`, `outcome`, `handler.duration`, `decode.failures`, `inflight`,
+`event.lateness` and `push.rejected` also carry `delivery="push"`. Pull series have no `delivery`
+label, so existing dashboards keep working. `werken.push.rejected` counts push requests turned away before
+the pipeline: failed authentication, an undecodable request, a subscription not on the allow-list,
+or an oversized body.
 
 ### Why `route` and not `ce-type`
 
