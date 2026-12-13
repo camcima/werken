@@ -1,6 +1,7 @@
 import type avro from 'avsc';
 import type { IdempotencyStore, SqlIdempotencyStoreOptions } from './idempotency.js';
 import type { RejectionPolicy, ValidationOptions } from './pipeline.js';
+import type { PushTokenVerifier } from './push/auth.js';
 
 /**
  * The subset of `@google-cloud/pubsub`'s `Subscription` this transport drives. Declared
@@ -89,6 +90,33 @@ export interface FlowControlOptions {
   allowExcessMessages?: boolean;
 }
 
+/** How messages reach the handlers: the transport pulls them, or Pub/Sub pushes them over HTTP. */
+export type DeliveryMode = 'pull' | 'push';
+
+/** Verification of the OIDC token Pub/Sub attaches to each push request. */
+export interface PushAuthOptions {
+  /** Default `true` when `audience` is set; `false` turns verification off. */
+  enabled?: boolean;
+  /** The audience the push subscription's token is minted for. */
+  audience?: string;
+  /** Service accounts allowed to push; required while auth is enabled. */
+  allowedServiceAccounts?: readonly string[];
+  /** Test seam and escape hatch; default is the Google OIDC verifier. */
+  verifier?: PushTokenVerifier;
+}
+
+export interface PushOptions {
+  /** Route the push handler answers on. Default `/internal/pubsub/push`. */
+  path?: string;
+  auth?: PushAuthOptions;
+  /** Full subscription names allowed to push. Default: any. */
+  allowedSubscriptions?: readonly string[];
+  /** Per-request handler deadline; past it the request fails so Pub/Sub redelivers. Default 60000. */
+  handlerTimeoutMs?: number;
+  /** Largest accepted request body. Default 14 MiB. */
+  maxBodyBytes?: number;
+}
+
 export interface WerkenTransportOptions {
   /** GCP project containing the subscription. */
   projectId: string;
@@ -160,6 +188,14 @@ export interface WerkenTransportOptions {
    */
   deadLetterTopic?: string;
 
+  /**
+   * Delivery mode. An explicit value wins, then `WERKEN_DELIVERY`, then `'pull'`.
+   */
+  delivery?: DeliveryMode;
+
+  /** Push delivery settings. Validated and used only when the resolved mode is `push`. */
+  push?: PushOptions;
+
   /** Avro schema resolution. Without it, message bodies are parsed as plain JSON. */
   schemaRegistry?: SchemaRegistryOptions;
 
@@ -203,6 +239,65 @@ const DEFAULT_FLOW_CONTROL: Required<FlowControlOptions> = {
   maxOutstandingBytes: 20 * 1024 * 1024,
   allowExcessMessages: false,
 };
+
+export const DEFAULT_PUSH_PATH = '/internal/pubsub/push';
+const DEFAULT_PUSH_HANDLER_TIMEOUT_MS = 60_000;
+// Pub/Sub caps a message at 10 MB, and the push envelope carries it base64-encoded (4/3 larger,
+// about 13.3 MB) plus attributes and framing. 14 MiB admits every legal message while still
+// bounding what a misbehaving caller can make the process buffer.
+const DEFAULT_PUSH_MAX_BODY_BYTES = 14 * 1024 * 1024;
+
+const DELIVERY_MODES: readonly DeliveryMode[] = ['pull', 'push'];
+
+export interface ResolvedPushOptions {
+  readonly path: string;
+  readonly handlerTimeoutMs: number;
+  readonly maxBodyBytes: number;
+  readonly allowedSubscriptions?: readonly string[];
+  readonly auth?: {
+    readonly audience: string;
+    readonly allowedServiceAccounts: readonly string[];
+    readonly verifier?: PushTokenVerifier;
+  };
+}
+
+/**
+ * Picks the delivery mode: the option, then `WERKEN_DELIVERY`, then pull. An empty variable counts
+ * as unset, since a declared-but-blank env var is how "not configured" usually arrives.
+ */
+export function resolveDelivery(
+  options: WerkenTransportOptions,
+  env: NodeJS.ProcessEnv,
+): DeliveryMode {
+  const fromEnv = env.WERKEN_DELIVERY === '' ? undefined : env.WERKEN_DELIVERY;
+  const value = options.delivery ?? fromEnv ?? 'pull';
+  if (!DELIVERY_MODES.includes(value as DeliveryMode)) {
+    throw new Error(
+      `werken: delivery must be one of ${DELIVERY_MODES.join(', ')}, got ${JSON.stringify(value)}`,
+    );
+  }
+  return value as DeliveryMode;
+}
+
+/** Applies push defaults. `auth` is undefined when verification is off. */
+export function resolvePushOptions(options: WerkenTransportOptions): ResolvedPushOptions {
+  const push = options.push;
+  const auth = push?.auth;
+  const enabled = auth?.enabled ?? auth?.audience !== undefined;
+  return {
+    path: push?.path ?? DEFAULT_PUSH_PATH,
+    handlerTimeoutMs: push?.handlerTimeoutMs ?? DEFAULT_PUSH_HANDLER_TIMEOUT_MS,
+    maxBodyBytes: push?.maxBodyBytes ?? DEFAULT_PUSH_MAX_BODY_BYTES,
+    allowedSubscriptions: push?.allowedSubscriptions,
+    auth: enabled
+      ? {
+          audience: auth?.audience as string,
+          allowedServiceAccounts: auth?.allowedServiceAccounts ?? [],
+          verifier: auth?.verifier,
+        }
+      : undefined,
+  };
+}
 
 const DEFAULT_MAX_STREAMS = 1;
 const DEFAULT_ACK_DEADLINE_MS = 60_000;
@@ -261,7 +356,10 @@ export function toSubscriberOptions(options: WerkenTransportOptions): Subscriber
  * idempotency marker expire the instant it is written. "Invalid configuration" tells you nothing
  * when a transport has a dozen numbers in it, so each message names its own option path.
  */
-export function assertValidOptions(options: WerkenTransportOptions): void {
+export function assertValidOptions(
+  options: WerkenTransportOptions,
+  delivery: DeliveryMode = 'pull',
+): void {
   const flow = options.flowControl;
   positiveInteger('flowControl.maxOutstandingMessages', flow?.maxOutstandingMessages);
   positiveInteger('flowControl.maxOutstandingBytes', flow?.maxOutstandingBytes);
@@ -287,6 +385,9 @@ export function assertValidOptions(options: WerkenTransportOptions): void {
     nonBlankString('idempotency.consumer', options.idempotency.consumer);
   }
 
+  // Pull ignores `push` entirely, so a stale push block cannot break a pull deployment.
+  if (delivery === 'push') assertValidPushOptions(options.push);
+
   // Policies usually arrive from env vars or JSON, where the union type is not enforced, and the
   // pipeline treats anything that is not "ack" or "nack" as "dead-letter".
   const policies: Array<[string, RejectionPolicy | undefined]> = [
@@ -306,6 +407,30 @@ export function assertValidOptions(options: WerkenTransportOptions): void {
     // asking for dead-letter by name and giving it nowhere to go can only ever nack forever.
     if (policy === 'dead-letter' && options.deadLetterTopic === undefined) {
       throw new Error(`werken: ${path} is "dead-letter" but no deadLetterTopic is configured`);
+    }
+  }
+}
+
+function assertValidPushOptions(push: PushOptions | undefined): void {
+  if (push === undefined) return;
+  positiveInteger('push.handlerTimeoutMs', push.handlerTimeoutMs);
+  positiveInteger('push.maxBodyBytes', push.maxBodyBytes);
+  if (push.path !== undefined && (typeof push.path !== 'string' || !push.path.startsWith('/'))) {
+    throw new Error(`werken: push.path must start with "/", got ${JSON.stringify(push.path)}`);
+  }
+  if (push.allowedSubscriptions !== undefined && push.allowedSubscriptions.length === 0) {
+    throw new Error('werken: push.allowedSubscriptions must be a non-empty list');
+  }
+  const auth = push.auth;
+  if (auth === undefined) return;
+  // Mirrors resolvePushOptions: an audience alone turns auth on.
+  if (auth.enabled ?? auth.audience !== undefined) {
+    nonBlankString('push.auth.audience', auth.audience);
+    // An empty allow-list would accept no caller at all, or, worse, be read as "any".
+    if (auth.allowedServiceAccounts === undefined || auth.allowedServiceAccounts.length === 0) {
+      throw new Error(
+        'werken: push.auth.allowedServiceAccounts must be a non-empty list when auth is enabled',
+      );
     }
   }
 }

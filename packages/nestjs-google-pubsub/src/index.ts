@@ -19,7 +19,11 @@ export { WerkenPubSubTransport } from './transport.js';
 export type { WerkenTransportEvents, WerkenTransportStatus } from './transport.js';
 export type { CloudEventContext, IncomingMessage } from './types.js';
 export type { EventHandler, Outcome, RejectionPolicy, ValidationOptions } from './pipeline.js';
+export type { PushTokenClaims, PushTokenVerifier } from './push/auth.js';
 export type {
+  DeliveryMode,
+  PushAuthOptions,
+  PushOptions,
   FlowControlOptions,
   SchemaRegistryOptions,
   WerkenTransportOptions,

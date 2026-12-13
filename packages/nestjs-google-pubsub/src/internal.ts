@@ -23,4 +23,10 @@ export type { Telemetry } from './telemetry.js';
 export { buildContext } from './context.js';
 export { applyResourcePrefix, assertResourcePrefixSafe } from './resource-name.js';
 export { eventLogFields, withEventFields } from './logging.js';
-export { toSubscriberOptions } from './options.js';
+export {
+  DEFAULT_PUSH_PATH,
+  assertValidOptions,
+  resolveDelivery,
+  resolvePushOptions,
+  toSubscriberOptions,
+} from './options.js';
