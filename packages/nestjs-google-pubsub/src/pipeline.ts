@@ -239,6 +239,7 @@ export class MessagePipeline {
               subscription,
               messageId: message.id,
               route: label,
+              deliveryAttempt: message.deliveryAttempt || 1,
             },
             work,
           );
