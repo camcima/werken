@@ -38,3 +38,4 @@ export {
 } from './push/decode.js';
 export { PushAuthError, authenticatePush } from './push/auth.js';
 export { createGoogleOidcVerifier } from './push/google-verifier.js';
+export { createPushRequestHandler, statusForResult } from './push/handler.js';
