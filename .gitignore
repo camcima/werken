@@ -11,6 +11,7 @@ coverage/
 # Working notes, not shipped artefacts
 docs/spec-amendments.md
 docs/spikes/
+docs/superpowers/
 
 # Browser automation artifacts (playwright-cli snapshots and console logs)
 .playwright-cli/
