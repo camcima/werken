@@ -36,3 +36,5 @@ export {
   PUSH_METADATA_HEADERS,
   shortSubscriptionName,
 } from './push/decode.js';
+export { PushAuthError, authenticatePush } from './push/auth.js';
+export { createGoogleOidcVerifier } from './push/google-verifier.js';
