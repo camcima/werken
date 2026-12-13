@@ -1,0 +1,23 @@
+docs/superpowers/specs/2026-12-13-pubsub-push-delivery-design.md
+  s_765a0758d302aa::t_0e2191c5be01d9 1-197
+docs/superpowers/plans/2026-12-13-pubsub-push-delivery.md
+  s_765a0758d302aa::t_0e2191c5be01d9 1-554
+  s_765a0758d302aa::t_4b08d4988127ef 555-557
+  s_765a0758d302aa::t_ff601d7aff196f 558-596
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ba9e03e293b03d8480bb312011ab7435fb50d80c",
+  "prompts": {},
+  "sessions": {
+    "s_765a0758d302aa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "19a2026f-bcf8-4068-9637-120b61748501",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
