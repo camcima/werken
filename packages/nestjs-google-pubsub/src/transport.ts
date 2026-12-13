@@ -86,13 +86,14 @@ export class WerkenPubSubTransport
   /** Built once at listen(), so patterns are not re-scanned for every message. */
   private router?: PatternRouter;
   /**
-   * The prefix-resolved subscription name, once listen() has worked it out.
+   * The prefix-resolved subscription name, once listen() has worked it out; the raw configured name
+   * until then, for the same reason the provisional pipeline uses it (see the constructor).
    *
    * Held because telemetry outside the pipeline needs it too: `CloudEventContext.subscription`,
    * dead-letter provenance and the pipeline's own metrics all report the resolved name, and an
    * in-flight series labelled with the raw one joins to none of them.
    */
-  private resolvedSubscription?: string;
+  private resolvedSubscription: string;
   /**
    * What the push route answers. Pull is `disabled` for good; push moves from `starting` to `ready`
    * when start() succeeds and to `draining` when close() begins. A failed start() leaves it at
@@ -109,6 +110,7 @@ export class WerkenPubSubTransport
     this.delivery = resolveDelivery(options, process.env);
     this.pushPath = resolvePushOptions(options).path;
     this.pushState = this.delivery === 'push' ? 'starting' : 'disabled';
+    this.resolvedSubscription = options.subscription;
     // Constructed eagerly so the "no idempotency store" warning fires at startup, not on the first
     // message — an operator should learn about it before traffic arrives.
     this.idempotencyStore = resolveIdempotencyStore(options, (m: string) => {
@@ -537,7 +539,7 @@ export class WerkenPubSubTransport
     const push = resolvePushOptions(this.options);
     const { auth } = push;
     // Read per request: the handler is usually built before listen() has resolved the prefix.
-    const fallback = () => this.resolvedSubscription ?? this.options.subscription;
+    const fallback = () => this.resolvedSubscription;
     this.pushHandler = createPushRequestHandler({
       path: push.path,
       state: () => this.pushState,
@@ -711,7 +713,7 @@ export class WerkenPubSubTransport
   }
 
   private async processMessage(message: IncomingMessage): Promise<void> {
-    const subscription = this.resolvedSubscription ?? this.options.subscription;
+    const subscription = this.resolvedSubscription;
     this.telemetry.addInFlight(subscription, 1);
     try {
       await this.processTraced(message);

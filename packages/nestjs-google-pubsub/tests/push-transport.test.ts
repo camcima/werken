@@ -120,6 +120,7 @@ interface Booted {
   app: INestApplication;
   transport: WerkenPubSubTransport;
   client: ReturnType<typeof fakeClient>;
+  createClient: ReturnType<typeof vi.fn>;
   recorder: Recorder;
   logs: { log: string[]; warn: string[]; error: string[] };
   url: string;
@@ -149,11 +150,12 @@ async function prepare(
   const app = moduleRef.createNestApplication({ logger: false });
   apps.push(app);
   const client = fakeClient();
+  const createClient = vi.fn(() => client as never);
   const transport = new WerkenPubSubTransport({
     projectId: 'p',
     subscription: 's',
     delivery: 'push',
-    createClient: () => client as never,
+    createClient,
     ...options,
   });
   const logs = { log: [] as string[], warn: [] as string[], error: [] as string[] };
@@ -163,7 +165,7 @@ async function prepare(
     });
   }
   app.connectMicroservice({ strategy: transport });
-  return { app, transport, client, recorder: app.get(Recorder), logs };
+  return { app, transport, client, createClient, recorder: app.get(Recorder), logs };
 }
 
 async function bootPush(
@@ -383,6 +385,29 @@ describe('late mount (Review Focus 5)', () => {
     expect(response.status).toBe(404);
     expect(recorder.calls).toHaveLength(0);
   });
+
+  // Ruling R9: the one late mount Nest makes visible through its public API. Refusing it turns a
+  // silent 404 that Pub/Sub retries forever into a bootstrap failure that names the fix.
+  test('mounting after app.listen() throws, naming the fix', async () => {
+    const { app, transport } = await prepare();
+    await app.startAllMicroservices();
+    await app.listen(0, '127.0.0.1');
+
+    expect(() => useWerkenPush(app, transport)).toThrow(
+      'werken: useWerkenPush must be called before app.init()/listen()',
+    );
+  });
+
+  // The parameter is structural so a bare Express app or a hand-rolled adapter mounts too; one
+  // without getHttpServer has nothing to check and is mounted as asked.
+  test('an app exposing only use() is mounted without the listening check', async () => {
+    const { transport } = await prepare();
+    const use = vi.fn();
+
+    useWerkenPush({ use }, transport);
+
+    expect(use).toHaveBeenCalledWith(PATH, transport.pushRequestHandler());
+  });
 });
 
 describe('drain', () => {
@@ -480,19 +505,23 @@ describe('auth wiring', () => {
 
   test('without google-auth-library and no verifier, startup fails naming the library', async () => {
     hidden.authLibrary = true;
-    const { app } = await prepare({
+    const { app, client } = await prepare({
       push: { auth: { audience: AUD, allowedServiceAccounts: [SA] } },
     });
 
     await expect(app.startAllMicroservices()).rejects.toThrow(/google-auth-library/);
+    // The verifier is built after the client, so the failed start must close it, not leak it.
+    expect(client.close).toHaveBeenCalledOnce();
   });
 
   test('auth enabled without an audience fails startup naming push.auth.audience', async () => {
-    const { app } = await prepare({
+    const { app, createClient } = await prepare({
       push: { auth: { enabled: true, allowedServiceAccounts: [SA] } },
     });
 
     await expect(app.startAllMicroservices()).rejects.toThrow(/push\.auth\.audience/);
+    // Validation runs before anything connects, so there is no client to leak.
+    expect(createClient).not.toHaveBeenCalled();
   });
 
   // Ruling R3: with in-app verification off, the route is protected only by Cloud Run IAM. That is
