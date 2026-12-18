@@ -30,8 +30,8 @@ importers:
         specifier: ^21.3.0
         version: 21.3.0
       '@google-cloud/pubsub':
-        specifier: ^6.4.1
-        version: 6.4.1(supports-color@7.2.0)
+        specifier: ^6.5.0
+        version: 6.5.0(supports-color@7.2.0)
       '@nestjs/common':
         specifier: ^11.2.12
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -120,8 +120,8 @@ importers:
   examples/advanced-consumer:
     dependencies:
       '@google-cloud/pubsub':
-        specifier: ^6.0.0
-        version: 6.4.1(supports-color@7.2.0)
+        specifier: ^6.5.0
+        version: 6.5.0(supports-color@7.2.0)
       '@nestjs/common':
         specifier: ^11.2.12
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -150,8 +150,8 @@ importers:
   examples/minimal-consumer:
     dependencies:
       '@google-cloud/pubsub':
-        specifier: ^6.0.0
-        version: 6.4.1(supports-color@7.2.0)
+        specifier: ^6.5.0
+        version: 6.5.0(supports-color@7.2.0)
       '@nestjs/common':
         specifier: ^11.2.12
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -174,8 +174,8 @@ importers:
   examples/publisher:
     dependencies:
       '@google-cloud/pubsub':
-        specifier: ^6.0.0
-        version: 6.4.1(supports-color@7.2.0)
+        specifier: ^6.5.0
+        version: 6.5.0(supports-color@7.2.0)
       '@werken/nestjs-google-pubsub':
         specifier: workspace:*
         version: link:../../packages/nestjs-google-pubsub
@@ -189,7 +189,7 @@ importers:
     dependencies:
       '@google-cloud/pubsub':
         specifier: ^6.0.0
-        version: 6.4.1(supports-color@7.2.0)
+        version: 6.5.0(supports-color@7.2.0)
       '@nestjs/common':
         specifier: ^11.0.0
         version: 11.2.12(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -378,8 +378,8 @@ packages:
     resolution: {integrity: sha512-HlBt8JEceIJX9pgikVavq+6umuiEqc1loRwPPJgE8WNiRx1IgAyk9ohhwXwskFbPdzScpb/NKnSQOPy6lJYLFA==}
     engines: {node: '>=22'}
 
-  '@google-cloud/pubsub@6.4.1':
-    resolution: {integrity: sha512-1AXx8QpFufVhyeH5D4fnAOzG4i3jS1TM+XxONuP33tleSvN3Tb8Ks6oCc7wFDxZ3V0uLnCogp1zZaWflYmvvCw==}
+  '@google-cloud/pubsub@6.5.0':
+    resolution: {integrity: sha512-4E38PMp3WbZyso7lH6VHeTU8HVIX9nqVx6KNZ2JZiWdqno+BQHC4CMcMznhq3HOHRGkFv0G1xiu0+/RhBTv/hA==}
     engines: {node: '>=22'}
 
   '@grpc/grpc-js@1.14.6':
@@ -3466,7 +3466,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@google-cloud/pubsub@6.4.1(supports-color@7.2.0)':
+  '@google-cloud/pubsub@6.5.0(supports-color@7.2.0)':
     dependencies:
       '@google-cloud/paginator': 7.2.0
       '@google-cloud/precise-date': 6.2.1
