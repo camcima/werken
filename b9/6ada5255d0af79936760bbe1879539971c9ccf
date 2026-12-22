@@ -1,0 +1,20 @@
+RELEASING.md
+  s_ec2a5898bf694c::t_2e354c71a6df6c 98
+  s_ec2a5898bf694c::t_04419b3833db9a 111-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b96ada5255d0af79936760bbe1879539971c9ccf",
+  "prompts": {},
+  "sessions": {
+    "s_ec2a5898bf694c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fb6f967-f248-468f-af9d-4ffa48088f5b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
