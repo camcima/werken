@@ -95,8 +95,7 @@ release. The package owner bootstraps each new package once, by hand:
 4. Release normally (phases 1 to 3 below). Optionally remove the placeholder tag afterwards with
    `npm dist-tag rm <package-name> bootstrap`.
 
-Both existing packages are already on npm; each still needs its trusted publisher added once
-(step 2 above) before the first CI release.
+Both existing packages have their trusted publisher, and CI has published them since v0.10.0.
 
 ## Choosing the version
 
@@ -108,6 +107,10 @@ Versions follow [SemVer](https://semver.org/), derived from the
 | `fix:`                               | **patch** |
 | `feat:`                              | **minor** |
 | any `!` or `BREAKING CHANGE:` footer | **major** |
+
+While the version is 0.x, a breaking change bumps the **minor** instead, as in 0.8.0, 0.9.0 and
+0.10.0. A `^0.x.y` range does not cross minors, so consumers still opt in to it. Moving to 1.0.0 is a
+deliberate decision to call the API stable, not something a `!` triggers.
 
 The version is always passed explicitly (`ignoreRecommendedBump: true`), so the semver decision
 stays with the maintainer. Pre-releases use `-alpha.N`, `-beta.N` or `-rc.N`; CI publishes them
