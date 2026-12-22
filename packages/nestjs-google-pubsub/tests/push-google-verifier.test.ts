@@ -1,5 +1,6 @@
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
+import { PushVerifierUnavailableError } from '@werken/nestjs-google-pubsub';
 import { createGoogleOidcVerifier } from '@werken/nestjs-google-pubsub/internal';
 
 const AUD = 'https://worker.example.test/internal/pubsub/push';
@@ -64,6 +65,13 @@ describe('createGoogleOidcVerifier', () => {
   test('rejects the wrong audience', async () => {
     const token = signJwt(header, claims({ aud: 'https://other' }), trusted.privateKey);
     await expect(verifier.verify(token, AUD)).rejects.toThrow();
+  });
+
+  test('reports a failed certificate fetch as unavailable, not as a bad token', async () => {
+    const offline = createGoogleOidcVerifier({
+      getCerts: () => Promise.reject(new Error('ENOTFOUND www.googleapis.com')),
+    });
+    await expect(offline.verify('a.b.c', AUD)).rejects.toThrow(PushVerifierUnavailableError);
   });
 
   test('rejects a malformed token', async () => {

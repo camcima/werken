@@ -3,6 +3,7 @@ import type { CloudEventEnvelope } from '@werken/cloudevents';
 import { buildContext } from './context.js';
 import { asTerminalFailure } from './dead-letter.js';
 import type { DeadLetterPublisher, DeadLetterStage } from './dead-letter.js';
+import { errorMessage, stackFrames } from './errors.js';
 import { idempotencyKeyToString } from './idempotency.js';
 import type { IdempotencyKey, IdempotencyStore } from './idempotency.js';
 import { schemaMetaFromAttributes } from './schema/attributes.js';
@@ -27,6 +28,7 @@ export type PipelineFailure =
   | 'idempotency-unavailable'
   | 'handler-failed'
   | 'dead-letter-unavailable'
+  | 'timed-out'
   | 'unhandled';
 
 /** The outcome, plus the reason when (and only when) it is a nack. */
@@ -105,8 +107,14 @@ export interface MessagePipelineOptions {
   readonly validation?: ValidationOptions;
   /** Default 'ack' — a subscription legitimately carries types this consumer ignores. */
   readonly onUnhandledPattern?: RejectionPolicy;
+  /**
+   * How long one attempt may take before it is given up on: nacked, its `ctx.signal` aborted, and
+   * its key released so a redelivery runs afresh. Unset means no limit.
+   */
+  readonly attemptTimeoutMs?: number;
   readonly now?: () => Date;
   readonly telemetry?: Telemetry;
+  /** `error` gets the stack frames of a failed handler as its second argument, when it has any. */
   readonly logger?: Pick<Console, 'warn' | 'error'> & Partial<Pick<Console, 'debug'>>;
 }
 
@@ -119,6 +127,9 @@ export interface MessagePipelineOptions {
  */
 const DEFAULT_IDEMPOTENCY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** At most one line per stage in this window for messages a policy drops; see `logDropped`. */
+const DROPPED_LOG_INTERVAL_MS = 60_000;
+
 export class MessagePipeline {
   /**
    * Keys currently being handled in this process. Pub/Sub can deliver the same message twice
@@ -127,6 +138,8 @@ export class MessagePipeline {
    * is why handlers must remain idempotent regardless.
    */
   private readonly inProcess = new Map<string, Promise<PipelineResult>>();
+
+  private readonly droppedLog = new Map<DeadLetterStage, { nextAt: number; held: number }>();
 
   constructor(private readonly options: MessagePipelineOptions) {}
 
@@ -161,7 +174,7 @@ export class MessagePipeline {
         policy: this.options.validation?.onInvalidEnvelope ?? 'dead-letter',
         stage: 'envelope',
         failure: 'invalid-envelope',
-        reason: asMessage(error),
+        reason: errorMessage(error),
         subscription: sub,
         now,
       });
@@ -179,7 +192,15 @@ export class MessagePipeline {
 
     const dedupeKey = idempotencyKeyToString(this.keyFor(envelope.source, envelope.id));
     const running = this.inProcess.get(dedupeKey);
-    if (running !== undefined) return running;
+    if (running !== undefined) {
+      // Counted here because it never reaches run(). Left out, received counts would read low exactly
+      // when redelivery is high.
+      const telemetry = this.options.telemetry;
+      const label = this.options.resolveRoute(envelope.type)?.pattern ?? UNMATCHED_ROUTE;
+      telemetry?.recordReceived(label, sub);
+      telemetry?.recordOutcome(label, 'coalesced');
+      return running;
+    }
 
     const pending = this.run(envelope, message, now, sub).finally(() =>
       this.inProcess.delete(dedupeKey),
@@ -218,7 +239,7 @@ export class MessagePipeline {
     // that case is contract drift, and seeing it join the producer's trace is how it gets noticed.
     // It spans the idempotency check, decode, the handler and the idempotency record, parented on
     // ce-traceparent so the werken.decode/werken.handler children join the producer's trace.
-    const work = (): Promise<PipelineResult | 'skipped_duplicate'> =>
+    const attempt = (signal: AbortSignal): Promise<PipelineResult | 'skipped_duplicate'> =>
       route === null
         ? this.reject(message, {
             policy: this.options.onUnhandledPattern ?? 'ack',
@@ -228,7 +249,9 @@ export class MessagePipeline {
             subscription,
             now,
           })
-        : this.dispatch(route.handler, label, envelope, message, now, subscription);
+        : this.dispatch(route.handler, label, envelope, message, now, subscription, signal);
+    // Inside the span, so an attempt that is given up on still ends its span and counts its outcome.
+    const work = () => this.withDeadline(message, attempt);
 
     const result =
       telemetry === undefined
@@ -247,6 +270,37 @@ export class MessagePipeline {
     return result === 'skipped_duplicate' ? { outcome: 'ack' } : result;
   }
 
+  /**
+   * Gives up on an attempt that outlives `attemptTimeoutMs`.
+   *
+   * Deliveries of one event share its running attempt, so an attempt that never settled would
+   * capture every redelivery for the life of the process. The work itself cannot be cancelled, only
+   * told through the signal: a handler that finishes late still records its marker, and one that is
+   * merely slow can overlap its own redelivery, which at-least-once handlers must tolerate anyway.
+   */
+  private withDeadline<T>(
+    message: IncomingMessage,
+    attempt: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T | PipelineResult> {
+    const controller = new AbortController();
+    const work = attempt(controller.signal);
+    const timeoutMs = this.options.attemptTimeoutMs;
+    if (timeoutMs === undefined) return work;
+
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<PipelineResult>((resolve) => {
+      timer = setTimeout(() => {
+        resolve({ outcome: 'nack', failure: 'timed-out' });
+        const reason = `werken: handler timed out after ${timeoutMs}ms`;
+        this.logSafely('error', withEventFields(`${reason} — nacking`, message));
+        controller.abort(new Error(reason));
+      }, timeoutMs);
+      // A hung handler must not also hold the process open once everything else has shut down.
+      timer.unref();
+    });
+    return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+  }
+
   private async dispatch(
     handler: EventHandler,
     label: string,
@@ -254,13 +308,14 @@ export class MessagePipeline {
     message: IncomingMessage,
     now: () => Date,
     subscription: string,
+    signal: AbortSignal,
   ): Promise<PipelineResult | 'skipped_duplicate'> {
     const telemetry = this.options.telemetry;
     const store = this.options.idempotencyStore;
     const key = this.keyFor(envelope.source, envelope.id);
     // Built before the check so the store can resolve per-message state (a connection, a tenant, a
     // transaction) from the same context the handler will see.
-    const ctx = buildContext(envelope, message, subscription);
+    const ctx = buildContext(envelope, message, subscription, signal);
     if (store !== undefined) {
       try {
         // Before decode: a duplicate should not pay the decode cost, and a message already
@@ -276,7 +331,7 @@ export class MessagePipeline {
         // outage. Redelivering is the safer failure.
         this.options.logger?.error(
           withEventFields(
-            `werken: idempotency check failed: ${asMessage(error)} — nacking`,
+            `werken: idempotency check failed: ${errorMessage(error)} — nacking`,
             message,
           ),
         );
@@ -301,7 +356,7 @@ export class MessagePipeline {
           : (this.options.validation?.onDecodeFailure ?? 'dead-letter'),
         stage: 'decode',
         failure: unavailable ? 'schema-unavailable' : 'undecodable',
-        reason: asMessage(error),
+        reason: errorMessage(error),
         subscription,
         now,
       });
@@ -312,9 +367,6 @@ export class MessagePipeline {
       await (telemetry === undefined
         ? settle(await handler(data, ctx))
         : telemetry.withChildSpan('werken.handler', async () => settle(await handler(data, ctx))));
-      telemetry?.recordHandlerDuration(label, Date.now() - startedAt);
-      await this.record(key, ctx);
-      return { outcome: 'ack' };
     } catch (error) {
       // Recorded here rather than per-branch so a terminal failure counts too — those are often the
       // slowest thing a handler does, and the tail is the reason to keep a histogram at all. Taken
@@ -337,11 +389,20 @@ export class MessagePipeline {
         if (result.outcome === 'dead-letter') await this.record(key, ctx);
         return result;
       }
+      const frames = stackFrames(error);
       this.options.logger?.error(
-        withEventFields(`werken: handler failed: ${asMessage(error)}`, message),
+        withEventFields(`werken: handler failed: ${errorMessage(error)}`, message),
+        ...(frames === undefined ? [] : [frames]),
       );
       return { outcome: 'nack', failure: 'handler-failed' };
     }
+
+    // Outside the try: the handler has succeeded, and nothing after it may be mistaken for the
+    // handler failing. The marker goes first, since it is what stops a redelivery re-running it.
+    const elapsedMs = Date.now() - startedAt;
+    await this.record(key, ctx);
+    telemetry?.recordHandlerDuration(label, elapsedMs);
+    return { outcome: 'ack' };
   }
 
   /** Avro when a codec is configured and the topic carries a schema, plain JSON otherwise. */
@@ -379,7 +440,7 @@ export class MessagePipeline {
       // one only if the write was genuinely lost.
       this.options.logger?.error(
         escapeControlCharacters(
-          `werken: failed to record ${key.id}: ${asMessage(error)} — acking anyway`,
+          `werken: failed to record ${key.id}: ${errorMessage(error)} — acking anyway`,
         ),
       );
     }
@@ -400,7 +461,10 @@ export class MessagePipeline {
   ): Promise<PipelineResult> {
     const { policy, stage, failure, reason, detail, subscription, now } = rejection;
 
-    if (policy === 'ack') return { outcome: 'ack' };
+    if (policy === 'ack') {
+      this.logDropped(stage, reason, message, now().getTime());
+      return { outcome: 'ack' };
+    }
     if (policy === 'nack') {
       this.options.logger?.warn(withEventFields(`werken: nacking at ${stage}: ${reason}`, message));
       return { outcome: 'nack', failure };
@@ -428,16 +492,56 @@ export class MessagePipeline {
         timestamp: now(),
         detail,
       });
-      return { outcome: 'dead-letter' };
     } catch (error) {
       // Losing a message is worse than redelivering it.
       this.options.logger?.error(
         withEventFields(
-          `werken: dead-letter publish failed: ${asMessage(error)} — nacking`,
+          `werken: dead-letter publish failed: ${errorMessage(error)} — nacking`,
           message,
         ),
       );
       return { outcome: 'nack', failure: 'dead-letter-unavailable' };
+    }
+
+    this.logSafely(
+      'warn',
+      withEventFields(`werken: dead-lettered at ${stage}: ${reason}`, message),
+    );
+    return { outcome: 'dead-letter' };
+  }
+
+  /**
+   * A policy ack destroys the message, so it has to leave a trace. Limited to one line per stage per
+   * minute because the default policy acks every type this consumer has no handler for, which on a
+   * shared topic is normal and can be most of the traffic.
+   */
+  private logDropped(
+    stage: DeadLetterStage,
+    reason: string,
+    message: IncomingMessage,
+    at: number,
+  ): void {
+    const entry = this.droppedLog.get(stage);
+    if (entry !== undefined && at < entry.nextAt) {
+      entry.held++;
+      return;
+    }
+    this.droppedLog.set(stage, { nextAt: at + DROPPED_LOG_INTERVAL_MS, held: 0 });
+    const held = entry?.held
+      ? ` (and ${entry.held} more at this stage since the last such line)`
+      : '';
+    this.logSafely(
+      'warn',
+      withEventFields(`werken: dropping at ${stage}: ${reason}${held}`, message),
+    );
+  }
+
+  /** For lines written once the outcome is final: a logger that throws must not change it. */
+  private logSafely(level: 'warn' | 'error', text: string): void {
+    try {
+      this.options.logger?.[level](text);
+    } catch {
+      /* losing one log line is the lesser failure */
     }
   }
 }
@@ -456,10 +560,6 @@ function plainJson(message: IncomingMessage): unknown {
     // so the decode-failure metric label is unchanged.
     throw new SyntaxError('message body is not valid JSON');
   }
-}
-
-function asMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 interface ObservableLike {

@@ -17,6 +17,8 @@
 
 export { WerkenPubSubTransport } from './transport.js';
 export { useWerkenPush } from './push/mount.js';
+export { WerkenExceptionFilter } from './exception-filter.js';
+export { PushVerifierUnavailableError } from './push/auth.js';
 export type { WerkenTransportEvents, WerkenTransportStatus } from './transport.js';
 export type { CloudEventContext, IncomingMessage } from './types.js';
 export type { EventHandler, Outcome, RejectionPolicy, ValidationOptions } from './pipeline.js';

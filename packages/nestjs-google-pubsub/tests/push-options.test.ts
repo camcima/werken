@@ -7,8 +7,8 @@ import {
 } from '@werken/nestjs-google-pubsub/internal';
 import type { WerkenTransportOptions } from '@werken/nestjs-google-pubsub';
 
-const valid = {} as WerkenTransportOptions;
-const withPush = (push: unknown) => ({ push }) as WerkenTransportOptions;
+const valid: WerkenTransportOptions = { projectId: 'p', subscription: 's' };
+const withPush = (push: unknown) => ({ ...valid, push }) as WerkenTransportOptions;
 
 describe('resolveDelivery', () => {
   test('the option wins over the environment', () => {

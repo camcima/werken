@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
+import { WerkenExceptionFilter, WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
 import { WorkerModule } from './worker.module.js';
 
 /**
@@ -32,6 +32,14 @@ async function bootstrap() {
   const app = await NestFactory.createMicroservice(WorkerModule, {
     strategy: transport,
     bufferLogs: true,
+  });
+
+  // Without this, a handler's error reaches the logs as "Internal server error".
+  app.useGlobalFilters(new WerkenExceptionFilter());
+
+  // The stream ended for good, and nothing resubscribes: exit so the platform starts a fresh instance.
+  transport.on('disconnect', () => {
+    void app.close().finally(() => process.exit(1));
   });
 
   // Without this, Nest never calls the transport's close(), so scale-down kills in-flight handlers

@@ -1,5 +1,6 @@
 import type { Link, Meter, MeterProvider, Span, Tracer } from '@opentelemetry/api';
 import type { DeliveryMode } from './options.js';
+import { errorMessage } from './errors.js';
 import { loadOtelApi } from './otel.js';
 import type { Outcome } from './pipeline.js';
 
@@ -41,8 +42,14 @@ export interface TelemetryOptions {
 
 type SchemaCacheResult = 'hit' | 'miss';
 
+/** What a message span reads off its work: the pipeline's result, or its duplicate sentinel. */
+type MessageSpanResult = string | { readonly outcome: string; readonly failure?: string };
+
 export interface Telemetry {
-  withMessageSpan<T>(input: MessageSpanInput, work: () => Promise<T>): Promise<T>;
+  withMessageSpan<T extends MessageSpanResult>(
+    input: MessageSpanInput,
+    work: () => Promise<T>,
+  ): Promise<T>;
   withChildSpan<T>(name: string, work: () => Promise<T>): Promise<T>;
   /**
    * Every metric below is labelled by `route` — the registered pattern, or a bounded sentinel for
@@ -51,7 +58,7 @@ export interface Telemetry {
    * producer mint unbounded metric series.
    */
   recordReceived(route: string, subscription: string): void;
-  recordOutcome(route: string, outcome: Outcome | 'skipped_duplicate'): void;
+  recordOutcome(route: string, outcome: Outcome | 'skipped_duplicate' | 'coalesced'): void;
   recordHandlerDuration(route: string, milliseconds: number): void;
   recordDecodeFailure(route: string, reason: string): void;
   recordSchemaCache(result: SchemaCacheResult): void;
@@ -117,6 +124,18 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
   const labels = <T extends Record<string, string | number>>(extra: T) =>
     push ? { ...extra, delivery: 'push' } : extra;
 
+  // Instruments come from a caller-supplied provider and run beside the message, not as part of it: one
+  // that throws must cost a data point, never an outcome.
+  const guarded =
+    <A extends unknown[]>(record: (...args: A) => void) =>
+    (...args: A): void => {
+      try {
+        record(...args);
+      } catch {
+        /* a lost measurement is the lesser failure */
+      }
+    };
+
   return {
     async withMessageSpan(input, work) {
       // Continues the producer's trace when it sent one; W3C extraction is what joins the two
@@ -175,11 +194,17 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         async (span: Span) => {
           try {
             const result = await work();
-            if (typeof result === 'string') span.setAttribute('werken.outcome', result);
+            const { outcome, failure }: { outcome: string; failure?: string } =
+              typeof result === 'string' ? { outcome: result } : result;
+            span.setAttribute('werken.outcome', outcome);
+            if (failure !== undefined) {
+              span.setAttribute('werken.failure', failure);
+              span.setStatus({ code: SpanStatusCode.ERROR, message: failure });
+            }
             return result;
           } catch (error) {
             span.recordException(error as Error);
-            span.setStatus({ code: SpanStatusCode.ERROR, message: asMessage(error) });
+            span.setStatus({ code: SpanStatusCode.ERROR, message: errorMessage(error) });
             throw error;
           } finally {
             span.end();
@@ -194,7 +219,7 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
           return await work();
         } catch (error) {
           span.recordException(error as Error);
-          span.setStatus({ code: SpanStatusCode.ERROR, message: asMessage(error) });
+          span.setStatus({ code: SpanStatusCode.ERROR, message: errorMessage(error) });
           throw error;
         } finally {
           span.end();
@@ -202,14 +227,19 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
       });
     },
 
-    recordReceived: (route, subscription) => received.add(1, labels({ route, subscription })),
-    recordOutcome: (route, outcome) => outcomes.add(1, labels({ route, outcome })),
-    recordHandlerDuration: (route, milliseconds) =>
+    recordReceived: guarded((route, subscription) =>
+      received.add(1, labels({ route, subscription })),
+    ),
+    recordOutcome: guarded((route, outcome) => outcomes.add(1, labels({ route, outcome }))),
+    recordHandlerDuration: guarded((route, milliseconds) =>
       handlerDuration.record(milliseconds, labels({ route })),
-    recordDecodeFailure: (route, reason) => decodeFailures.add(1, labels({ route, reason })),
-    recordSchemaCache: (result) => schemaCache.add(1, { result }),
-    addInFlight: (subscription, delta) => inFlight.add(delta, labels({ subscription })),
-    recordLateness: (route, occurredAt, now = new Date()) => {
+    ),
+    recordDecodeFailure: guarded((route, reason) =>
+      decodeFailures.add(1, labels({ route, reason })),
+    ),
+    recordSchemaCache: guarded((result) => schemaCache.add(1, { result })),
+    addInFlight: guarded((subscription, delta) => inFlight.add(delta, labels({ subscription }))),
+    recordLateness: guarded((route, occurredAt, now = new Date()) => {
       const seconds = (now.getTime() - occurredAt.getTime()) / 1000;
       // ce-time is producer-asserted and only format-checked, so one message from a broken or
       // hostile clock could otherwise move the histogram's sum by millennia and ruin every mean and
@@ -220,9 +250,10 @@ export function createTelemetry(options: TelemetryOptions): Telemetry {
         return;
       }
       lateness.record(seconds, labels({ route }));
-    },
-    recordPushRejected: (status, reason) =>
+    }),
+    recordPushRejected: guarded((status, reason) =>
       pushRejected.add(1, { status, reason, delivery: 'push' }),
+    ),
     flush: async (timeoutMs) => {
       const providers = [
         options.meterProvider ?? api.metrics.getMeterProvider(),
@@ -279,8 +310,4 @@ async function forceFlush(provider: unknown): Promise<void> {
   const target = (provider as { getDelegate?: () => unknown }).getDelegate?.() ?? provider;
   const flushable = target as { forceFlush?: () => Promise<void> };
   await flushable.forceFlush?.();
-}
-
-function asMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

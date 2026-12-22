@@ -1,5 +1,10 @@
 import { optionalRequire } from '../optional-require.cjs';
-import { GOOGLE_ISSUERS, type PushTokenClaims, type PushTokenVerifier } from './auth.js';
+import {
+  GOOGLE_ISSUERS,
+  PushVerifierUnavailableError,
+  type PushTokenClaims,
+  type PushTokenVerifier,
+} from './auth.js';
 
 /**
  * The slice of `google-auth-library` this file uses, typed structurally. It is an optional peer,
@@ -43,7 +48,12 @@ export function createGoogleOidcVerifier(
 
   return {
     async verify(token, audience) {
-      const certs = await getCerts();
+      let certs: Record<string, string>;
+      try {
+        certs = await getCerts();
+      } catch {
+        throw new PushVerifierUnavailableError();
+      }
       const ticket = await client.verifySignedJwtWithCertsAsync(token, certs, audience, [
         ...GOOGLE_ISSUERS,
       ]);

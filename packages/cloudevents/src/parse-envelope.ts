@@ -1,5 +1,6 @@
 import { CE_PREFIX, ENVELOPE_ATTRIBUTES } from './attributes.js';
 import { EnvelopeValidationError } from './errors.js';
+import { requireAttribute } from './identity.js';
 import type { CloudEventEnvelope, PubSubAttributes } from './types.js';
 
 const SPEC_VERSION = '1.0';
@@ -25,18 +26,6 @@ function daysInMonth(year: number, month: number): number {
   const date = new Date(0);
   date.setUTCFullYear(year, month, 0);
   return date.getUTCDate();
-}
-
-function requireAttribute(attributes: PubSubAttributes, key: string): string {
-  const value = attributes[key];
-  if (value === undefined || value === '') {
-    throw new EnvelopeValidationError(
-      'missing-attribute',
-      key,
-      `required CloudEvents attribute ${key} is missing`,
-    );
-  }
-  return value;
 }
 
 function optionalTimestamp(attributes: PubSubAttributes, key: string): Date | undefined {
@@ -139,7 +128,7 @@ function datacontenttypeFrom(attributes: PubSubAttributes): string {
 
 export function parseEnvelope(attributes: PubSubAttributes): CloudEventEnvelope {
   for (const key of REQUIRED) {
-    requireAttribute(attributes, key);
+    requireAttribute(attributes[key], key);
   }
 
   const specversion = attributes['ce-specversion'];

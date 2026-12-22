@@ -31,7 +31,8 @@
       ],
       "@werken/nestjs-google-pubsub/internal": ["./packages/nestjs-google-pubsub/src/internal.ts"],
       "@werken/test-support": ["./tests/support/requires.ts"],
-      "@werken/test-support/pubsub": ["./tests/support/pubsub-fixtures.ts"]
+      "@werken/test-support/pubsub": ["./tests/support/pubsub-fixtures.ts"],
+      "@werken/test-support/transport": ["./tests/support/fake-transport.ts"]
     }
   },
   "include": [

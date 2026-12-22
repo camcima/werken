@@ -55,6 +55,9 @@ const app = await NestFactory.createMicroservice(WorkerModule, {
   }),
 });
 
+// Without this, a handler's error is logged as "Internal server error".
+app.useGlobalFilters(new WerkenExceptionFilter());
+
 // Do not skip: without it Nest never calls close(), so scale-down kills in-flight handlers.
 app.enableShutdownHooks();
 await app.listen();

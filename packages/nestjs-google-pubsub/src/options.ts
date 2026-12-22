@@ -158,7 +158,25 @@ export interface WerkenTransportOptions {
     maxExtensionMs?: number;
   };
 
-  /** Max wall-clock to drain in-flight handlers on shutdown. Default 30s. */
+  /**
+   * Pull mode's per-attempt deadline. Past it the message is nacked, `ctx.signal` is aborted, and a
+   * redelivery gets a fresh attempt. Defaults to `ackDeadline.maxExtensionMs`, the point at which the
+   * SDK stops holding the lease and Pub/Sub redelivers anyway. Push uses `push.handlerTimeoutMs`.
+   */
+  handlerTimeoutMs?: number;
+
+  /**
+   * Check at startup that the subscription exists, and fail if it does not. Default false, because it
+   * needs `pubsub.subscriptions.get`, which `roles/pubsub.subscriber` does not have to grant. Always
+   * on with `resourcePrefix`. Pull only.
+   */
+  verifySubscription?: boolean;
+
+  /**
+   * Max wall-clock to drain in-flight handlers on shutdown. Default 8s, to finish inside the 10s
+   * Cloud Run allows after SIGTERM: a drain cut off by SIGKILL never nacks what is still running.
+   * Raise it only where the platform's grace period is longer, and keep it a few seconds below.
+   */
   shutdownDrainTimeoutMs?: number;
 
   /**
@@ -323,7 +341,22 @@ export function resolvePushOptions(options: WerkenTransportOptions): ResolvedPus
 const DEFAULT_MAX_STREAMS = 1;
 const DEFAULT_ACK_DEADLINE_MS = 60_000;
 const DEFAULT_MAX_EXTENSION_MS = 600_000;
-export const DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS = 30_000;
+export const DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS = 8_000;
+
+/** Past this setTimeout overflows and fires at once, so a longer timeout would act as none at all. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/** The deadline for one attempt, whichever mode delivered it. */
+export function resolveAttemptTimeoutMs(
+  options: WerkenTransportOptions,
+  delivery: DeliveryMode,
+): number {
+  if (delivery === 'push') return resolvePushOptions(options).handlerTimeoutMs;
+  return Math.min(
+    options.handlerTimeoutMs ?? options.ackDeadline?.maxExtensionMs ?? DEFAULT_MAX_EXTENSION_MS,
+    MAX_TIMER_MS,
+  );
+}
 
 /**
  * The subscriber options this transport hands to `PubSub#subscription()`, with ack deadlines still
@@ -381,13 +414,18 @@ export function assertValidOptions(
   options: WerkenTransportOptions,
   delivery: DeliveryMode = 'pull',
 ): void {
+  // Usually `process.env.X!`, which only silences the compiler.
+  nonBlankString('projectId', options.projectId);
+  nonBlankString('subscription', options.subscription);
+
   const flow = options.flowControl;
   positiveInteger('flowControl.maxOutstandingMessages', flow?.maxOutstandingMessages);
   positiveInteger('flowControl.maxOutstandingBytes', flow?.maxOutstandingBytes);
   positiveInteger('streaming.maxStreams', options.streaming?.maxStreams);
   positive('ackDeadline.initialMs', options.ackDeadline?.initialMs);
   positive('ackDeadline.maxExtensionMs', options.ackDeadline?.maxExtensionMs);
-  positive('shutdownDrainTimeoutMs', options.shutdownDrainTimeoutMs);
+  timerMs('shutdownDrainTimeoutMs', options.shutdownDrainTimeoutMs);
+  timerMs('handlerTimeoutMs', options.handlerTimeoutMs);
   // An integer, not just positive: the SQL store binds it as `$4::bigint`, which rejects a
   // fraction — and a failed record is acked anyway, so the store would be silently disabled.
   positiveInteger('idempotency.ttlMs', options.idempotency?.ttlMs);
@@ -443,6 +481,13 @@ function assertValidPushOptions(push: PushOptions = {}): void {
   positiveInteger('push.maxBodyBytes', push.maxBodyBytes);
   if (push.path !== undefined && (typeof push.path !== 'string' || !push.path.startsWith('/'))) {
     throw new Error(`werken: push.path must start with "/", got ${JSON.stringify(push.path)}`);
+  }
+  // Requests are matched on the path alone, so a route holding either would never match and every
+  // delivery would fall through to the app's 404.
+  if (push.path !== undefined && /[?#]/.test(push.path)) {
+    throw new Error(
+      `werken: push.path must not contain "?" or "#", got ${JSON.stringify(push.path)}`,
+    );
   }
   if (push.allowedSubscriptions !== undefined && push.allowedSubscriptions.length === 0) {
     throw new Error('werken: push.allowedSubscriptions must be a non-empty list');
@@ -501,6 +546,15 @@ function positive(path: string, value: number | undefined): void {
   if (value === undefined) return;
   if (!Number.isFinite(value) || value <= 0) {
     throw new Error(`werken: ${path} must be a positive number, got ${JSON.stringify(value)}`);
+  }
+}
+
+function timerMs(path: string, value: number | undefined): void {
+  positive(path, value);
+  if (value !== undefined && value > MAX_TIMER_MS) {
+    throw new Error(
+      `werken: ${path} must be at most ${MAX_TIMER_MS}, got ${JSON.stringify(value)}`,
+    );
   }
 }
 

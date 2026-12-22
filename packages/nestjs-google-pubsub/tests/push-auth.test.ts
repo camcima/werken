@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { PushTokenClaims, PushTokenVerifier } from '@werken/nestjs-google-pubsub';
+import { PushVerifierUnavailableError } from '@werken/nestjs-google-pubsub';
 import { PushAuthError, authenticatePush } from '@werken/nestjs-google-pubsub/internal';
 
 const AUD = 'https://worker.example.test/internal/pubsub/push';
@@ -52,6 +53,11 @@ describe('authenticatePush', () => {
     expect(String(error)).not.toContain('TOKEN');
     expect((error as PushAuthError).message).toBe('push token rejected: invalid-token');
     expect((error as PushAuthError).cause).toBeUndefined();
+  });
+
+  test('tells a verifier that could not run from a token that failed', async () => {
+    const { cfg } = config(new PushVerifierUnavailableError());
+    expect(await reasonOf(authenticatePush('Bearer TOKEN', cfg))).toBe('verifier-unavailable');
   });
 
   test('rejects a foreign issuer', async () => {

@@ -38,6 +38,10 @@ export const shared = {
         replacement: fromHere('./tests/support/pubsub-fixtures.ts'),
       },
       {
+        find: /^@werken\/test-support\/transport$/,
+        replacement: fromHere('./tests/support/fake-transport.ts'),
+      },
+      {
         find: /^@werken\/test-support$/,
         replacement: fromHere('./tests/support/requires.ts'),
       },

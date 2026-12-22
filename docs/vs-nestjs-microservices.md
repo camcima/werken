@@ -20,7 +20,7 @@ dangerous for an event consumer — shows the behaviour that forced it.
 | Pattern matching   | Exact string match                                 | Exact, suffix wildcard, catch-all, with precedence             |
 | Duplicate patterns | Chained; only the first runs                       | Fails at startup                                               |
 | Handler outcome    | Errors logged, message acked                       | return = ack, throw = nack, `TerminalEventError` = dead-letter |
-| Error fidelity     | Replaced with `Internal server error`              | Preserved, including structured detail                         |
+| Error fidelity     | Replaced with `Internal server error`              | Preserved for `TerminalEventError`; others need a filter (§3b) |
 | Redelivery control | Per-transport, mostly absent                       | Explicit nack with backoff                                     |
 | Dead-lettering     | Subscription retry policy, if any                  | Explicit topic with provenance attributes                      |
 | Schema handling    | None                                               | Avro resolution by writer revision                             |
@@ -160,8 +160,8 @@ an infinite retry loop. Behind an ordering key that stalls every subsequent even
 passed through untouched. This is load-bearing, not stylistic; the class carries a comment saying so
 because it looks removable.
 
-The practical lesson for consumers: if you need an error's identity to survive to the transport,
-it must be an `RpcException`.
+The practical lesson for consumers: register `WerkenExceptionFilter`, which rethrows the original so
+Werken can log what actually failed. Without it, only an `RpcException` survives to the transport.
 
 ## 4. Publishing
 

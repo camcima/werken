@@ -217,6 +217,18 @@ describe('request checks', () => {
     expectNoLeak(lines);
   });
 
+  test('an unavailable verifier is 503, since the token was never judged', async () => {
+    const { deps, dispatch, recordRejected } = makeDeps({
+      authenticate: async () => {
+        throw new PushAuthError('verifier-unavailable');
+      },
+    });
+    const { url } = await start(deps);
+    expect((await post(url)).status).toBe(503);
+    expect(recordRejected).toHaveBeenCalledWith(503, 'verifier-unavailable');
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   test('any other rejection is a 401 and its message never reaches the log', async () => {
     const { deps, dispatch, recordRejected, lines } = makeDeps({
       authenticate: async () => {

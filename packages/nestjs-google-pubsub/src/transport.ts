@@ -4,11 +4,14 @@ import { MessagePipeline } from './pipeline.js';
 import type { PipelineResult } from './pipeline.js';
 import { PubSubDeadLetterPublisher } from './dead-letter.js';
 import type { DeadLetterPublisher } from './dead-letter.js';
+import { errorMessage } from './errors.js';
+import { escapeControlCharacters } from './logging.js';
 import { AvroCodec } from './schema/avro-codec.js';
 import { NoopIdempotencyStore, createSqlIdempotencyStore } from './idempotency.js';
 import {
   DEFAULT_SHUTDOWN_DRAIN_TIMEOUT_MS,
   assertValidOptions,
+  resolveAttemptTimeoutMs,
   resolveDelivery,
   resolvePushOptions,
   toSubscriberOptions,
@@ -38,6 +41,11 @@ export type WerkenTransportStatus = 'connected' | 'disconnected';
 export interface WerkenTransportEvents extends Record<string, Function> {
   error: (error: unknown) => void;
   close: () => void;
+  /**
+   * The pull stream ended without `close()` being called: a deleted subscription, a revoked
+   * permission. Nothing resubscribes, so a worker should shut down and let its platform restart it.
+   */
+  disconnect: () => void;
 }
 
 /**
@@ -173,6 +181,7 @@ export class WerkenPubSubTransport
       idempotencyStore: this.idempotencyStore,
       consumer: this.options.idempotency?.consumer,
       idempotencyTtlMs: this.options.idempotency?.ttlMs,
+      attemptTimeoutMs: resolveAttemptTimeoutMs(this.options, this.delivery),
       telemetry: this.telemetry,
       validation: this.options.validation,
       onUnhandledPattern: this.options.onUnhandledPattern,
@@ -185,8 +194,8 @@ export class WerkenPubSubTransport
         warn: (m) => {
           this.logger.warn(m);
         },
-        error: (m) => {
-          this.logger.error(m);
+        error: (m: string, ...frames: string[]) => {
+          this.logger.error(m, ...frames);
         },
       },
     });
@@ -349,7 +358,12 @@ export class WerkenPubSubTransport
 
     // The library never provisions resources. A scoped subscription that was not created is a
     // startup failure, not a consumer that sits there healthy and receives nothing.
-    if (prefix !== undefined && prefix !== '' && this.subscription.exists !== undefined) {
+    // Without a prefix it is opt-in, because it needs a permission a consumer may not hold.
+    const scoped = prefix !== undefined && prefix !== '';
+    if (
+      (scoped || this.options.verifySubscription === true) &&
+      this.subscription.exists !== undefined
+    ) {
       const [exists] = await this.subscription.exists();
       // The one await in startup, so the one place a close() can land mid-way. drain() has already
       // closed whatever was created; attaching listeners now would revive it.
@@ -361,8 +375,10 @@ export class WerkenPubSubTransport
       if (!exists) {
         throw new Error(
           `werken: subscription ${JSON.stringify(subscriptionName)} does not exist in project ` +
-            `${JSON.stringify(this.options.projectId)}. Scoped resources are not created by this library — ` +
-            'create it, or unset resourcePrefix.',
+            `${JSON.stringify(this.options.projectId)}. ` +
+            (scoped
+              ? 'Scoped resources are not created by this library — create it, or unset resourcePrefix.'
+              : 'This library does not create it.'),
         );
       }
     }
@@ -378,14 +394,21 @@ export class WerkenPubSubTransport
       this.emit('error', error);
     });
 
+    // The SDK closes the subscription itself once it meets an error it will not retry. Unreported,
+    // that is a worker that looks connected and receives nothing.
+    this.subscription.on('close', () => {
+      if (this.closeRequested) return;
+      this.logger.error(
+        `werken: the stream closed for ${JSON.stringify(subscriptionName)} — no more messages will be ` +
+          'received until this process restarts',
+      );
+      this._status$.next('disconnected');
+      this.emit('disconnect');
+    });
+
     this._status$.next('connected');
   }
 
-  /**
-   * Drain sequence. Nest calls this on shutdown, which needs
-   * `app.enableShutdownHooks()` in the consumer's bootstrap — without it, scale-down kills
-   * in-flight work and produces duplicates on every event.
-   */
   /**
    * Closes whatever startup managed to create before it failed, and clears the instance state so a
    * later close() cannot double-close it.
@@ -411,7 +434,9 @@ export class WerkenPubSubTransport
   }
 
   /**
-   * Drain sequence, and the answer to every later caller of it.
+   * Drain sequence, and the answer to every later caller of it. Nest calls this on shutdown, which
+   * needs `app.enableShutdownHooks()` in the consumer's bootstrap — without it, scale-down kills
+   * in-flight work and produces duplicates on every event.
    *
    * Held rather than short-circuited so a second close() reports finished when the drain actually
    * is. Nest awaits this to decide when the process may exit, and telling it "done" while
@@ -799,8 +824,9 @@ async function raceWithTimeout(work: Promise<unknown>, timeoutMs: number): Promi
   }
 }
 
+/** Error text for a log line, escaped: it can quote text a producer chose. */
 function asMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return escapeControlCharacters(errorMessage(error));
 }
 
 function resolveIdempotencyStore(

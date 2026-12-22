@@ -5,6 +5,7 @@ export function buildContext(
   envelope: CloudEventEnvelope,
   message: IncomingMessage,
   subscription: string,
+  signal?: AbortSignal,
 ): CloudEventContext {
   return {
     id: envelope.id,
@@ -24,6 +25,7 @@ export function buildContext(
     publishTime: message.publishTime,
     messageId: message.id,
     subscription,
+    signal,
 
     raw: message,
   };
