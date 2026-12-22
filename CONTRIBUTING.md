@@ -71,7 +71,8 @@ wrong: raise it rather than adding the term to the denylist.
 - **pre-commit** (in parallel): `oxlint --deny-warnings` and `oxfmt --check` on staged files, plus
   `gitleaks git --pre-commit --staged --redact` when [gitleaks](https://github.com/gitleaks/gitleaks) is installed
 - **commit-msg**: commitlint validates the message against Conventional Commits
-- **pre-push**: gitleaks over the commits being pushed (`@{u}..HEAD`), when installed
+- **pre-push**: gitleaks over the commits being pushed (`@{u}..HEAD`, or `origin/main..HEAD` on a
+  branch with no upstream), when installed
 
 `lefthook.yml` is copied from the camcima library standard, so the repo-specific checks are not hook
 jobs: `lint:no-deep-imports` and `lint:neutrality` run as part of `pnpm run lint`, and `test`,
