@@ -57,6 +57,10 @@ overrides:
   # range of `< 3.3.18`, so the override was raised to ^3.3.18. postcss still floats to the 3.x
   # range, so nothing upstream forces the bump.
   nanoid: ^3.3.18
+  # GHSA-rfgr-cjwv-66j6 (CVSS 6.2), added 2026-12-22: fixed in 7.8.6. Transitive, dev-only, through the
+  # release, commit-lint and package-check tools, whose ranges already allow it. Drop this when the
+  # lockfile naturally resolves semver >= 7.8.6.
+  semver@7: ^7.8.6
   # GHSA-85hq-9rm8-3w8q (CVSS 3.7) and GHSA-vr58-973w-rrxh (CVSS 6.9), added 2026-12-10: both fixed
   # in protobufjs 7.6.6, but the three parents below declare ^7.5.x and the lockfile held 7.6.5.
   # Transitive through @google-cloud/pubsub (a peer dependency here, so dev/test only; consumers
