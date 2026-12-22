@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/camcima/werken/compare/v0.9.1...v0.10.0) (2026-12-22)
+
+### ⚠ BREAKING CHANGES
+
+* pull handlers now have a deadline (ackDeadline.maxExtensionMs, 10 minutes by
+  default); shutdownDrainTimeoutMs defaults to 8 seconds instead of 30; control characters in ce-id,
+  ce-source or ce-type are invalid; a blank projectId or subscription, an oversized timeout, and "?"
+  or "#" in push.path fail startup; publish() refuses events over Pub/Sub's attribute limits.
+
+### Features
+
+* bound handler time and make failures visible ([#39](https://github.com/camcima/werken/issues/39)) ([2600a60](https://github.com/camcima/werken/commit/2600a606cc51ec4eb02ec5dfb41aec96070e6570)), references [#34](https://github.com/camcima/werken/issues/34) [#35](https://github.com/camcima/werken/issues/35) [#36](https://github.com/camcima/werken/issues/36) [#37](https://github.com/camcima/werken/issues/37)
+* **nestjs-google-pubsub:** push delivery mode ([#32](https://github.com/camcima/werken/issues/32)) ([c1c1cf9](https://github.com/camcima/werken/commit/c1c1cf94d3b46bfa56bca019570236e8703b341a))
+
 ## [0.9.1](https://github.com/camcima/werken/compare/v0.9.0...v0.9.1) (2026-12-04)
 
 No changes for consumers: the published code is identical to 0.9.0. Both fixes below are to this
