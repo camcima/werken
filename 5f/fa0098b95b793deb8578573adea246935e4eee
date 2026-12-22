@@ -1,0 +1,185 @@
+docs/vs-nestjs-microservices.md
+  s_ec2a5898bf694c::t_02f1b48759986a 163-164
+  s_ec2a5898bf694c::t_ab6a04ccdd4bcf 23
+packages/nestjs-google-pubsub/src/publisher.ts
+  s_ec2a5898bf694c::t_53032b813ad500 340-341
+  s_ec2a5898bf694c::t_7c1cc09bd11e5d 336
+  s_ec2a5898bf694c::t_e7217e180bf23f 570-575,577
+  s_ec2a5898bf694c::t_87257eb18a186d 564,566
+  s_ec2a5898bf694c::t_838aee5bde260a 513-559,561
+  s_ec2a5898bf694c::t_600d6ca5196606 321
+packages/nestjs-google-pubsub/src/transport.ts
+  s_ec2a5898bf694c::t_8e5d2b290df4ec 7-8,14,44-48,184,197-198,361-366,378-381,397-408,437-439,827,829
+vitest.shared.ts
+  s_ec2a5898bf694c::t_29ec42fc9198a6 41-43
+  s_e63fba6b2fb987::t_bd43ea7f476ee2 40
+README.md
+  s_ec2a5898bf694c::t_d97ec503aaa234 550-554
+  s_ec2a5898bf694c::t_1b964e1d6b4f99 602
+  s_ec2a5898bf694c::t_64330391a87ed7 1690-1692
+  s_ec2a5898bf694c::t_f6419fb6dae62b 572-573
+  s_ec2a5898bf694c::t_b5ab17fd2c2708 424-464
+  s_ec2a5898bf694c::t_4219aa3c7b9f5e 836-837
+  s_ec2a5898bf694c::t_6302af1b1ab092 213
+  s_ec2a5898bf694c::t_a3ec2aeeec6bda 609
+  s_ec2a5898bf694c::t_360ee0c14d351a 657-659
+  s_ec2a5898bf694c::t_489303220d9a3c 1595-1596
+  s_ec2a5898bf694c::t_c28239c2a15181 354
+  s_ec2a5898bf694c::t_909709e3f74d62 1638-1642
+  s_ec2a5898bf694c::t_a4d37f2b92f5a4 406-409
+  s_ec2a5898bf694c::t_4367d0905df4f9 307-313,315,319-325
+  s_ec2a5898bf694c::t_58d203924b20e5 364-366
+  s_ec2a5898bf694c::t_8fe5a03430e908 1593
+  s_ec2a5898bf694c::t_715391b7b70ca0 650
+  s_12312a828785c1::t_e4ca293306ce63 326,1693
+packages/cloudevents/tests/envelope-validation.test.ts
+  s_ec2a5898bf694c::t_e619544ec54aca 26-30,34-36
+  s_ec2a5898bf694c::t_f1df190bd964cf 31-33
+packages/nestjs-google-pubsub/tests/integration/stream-closed.integration.test.ts
+  s_ec2a5898bf694c::t_7b7f82d5258f3d 1-42
+packages/cloudevents/tests/to-attributes.test.ts
+  s_ec2a5898bf694c::t_c29ff07901bfa7 34-42
+packages/cloudevents/src/identity.ts
+  s_ec2a5898bf694c::t_8b57bf040589fa 1-29
+packages/nestjs-google-pubsub/src/index.ts
+  s_ec2a5898bf694c::t_0d7fa9070c3228 20-21
+examples/minimal-consumer/src/main.worker.ts
+  s_ec2a5898bf694c::t_3e65bee4b6527b 37-42
+  s_ec2a5898bf694c::t_e83dccaf3d73f2 3
+  s_72b1d3d862207d::t_7e571965559388 43-44
+packages/nestjs-google-pubsub/src/push/handler.ts
+  s_ec2a5898bf694c::t_9b267601e3e0e1 127
+  s_ec2a5898bf694c::t_c3c91caf576ce0 123
+packages/nestjs-google-pubsub/tests/push-handler.test.ts
+  s_ec2a5898bf694c::t_439897f4264b11 220-231
+tsconfig.json
+  s_ec2a5898bf694c::t_d8a0ba424aa993 34-35
+packages/nestjs-google-pubsub/tests/push-options.test.ts
+  s_ec2a5898bf694c::t_7c425126a8f9c2 10-11
+packages/nestjs-google-pubsub/src/exception-filter.ts
+  s_ec2a5898bf694c::t_3c18e68f58f781 1-21
+packages/nestjs-google-pubsub/tests/push-google-verifier.test.ts
+  s_ec2a5898bf694c::t_898e86665432eb 70-74
+  s_ec2a5898bf694c::t_1f190ca90427d6 3
+  s_7aabbdb712b073::t_19acc8cceb6588 75-76
+packages/nestjs-google-pubsub/src/push/google-verifier.ts
+  s_ec2a5898bf694c::t_65cc5da42253ce 51-56
+  s_ec2a5898bf694c::t_f1df190bd964cf 2-7
+packages/cloudevents/src/parse-envelope.ts
+  s_ec2a5898bf694c::t_68984416eb919a 3,131
+knip.ts
+  s_ec2a5898bf694c::t_4ffe9937d6ff06 15-19
+  s_ec2a5898bf694c::t_6b1bebd4102a2f 63
+packages/nestjs-google-pubsub/src/push/auth.ts
+  s_ec2a5898bf694c::t_a2c2c3c0f00e00 18
+  s_ec2a5898bf694c::t_70d52a4005a9a4 25-35
+  s_ec2a5898bf694c::t_efac049d9dd635 78-82
+  s_7aabbdb712b073::t_dd291e1d674680 24
+packages/nestjs-google-pubsub/tests/pipeline-idempotency.test.ts
+  s_ec2a5898bf694c::t_ed5c075bc532c4 216
+  s_ec2a5898bf694c::t_400ce78b107eb3 211
+packages/nestjs-google-pubsub/src/pipeline.ts
+  s_ec2a5898bf694c::t_75c72aca5c0286 6,31,110-114,117,130-132,142-143,177,195-203,242,252-254,273-303,311,318,334,359,392,394-395,399-405,443,464-467,499,505-545
+packages/nestjs-google-pubsub/README.md
+  s_ec2a5898bf694c::t_ae5c328ecfc52a 58-60
+packages/nestjs-google-pubsub/tests/failure-visibility.test.ts
+  s_ec2a5898bf694c::t_2a54e5eaec7ea3 134-147
+  s_ec2a5898bf694c::t_0826931d8de5e3 204-220
+  s_ec2a5898bf694c::t_edf62cfbc3f73d 3
+  s_ec2a5898bf694c::t_f2efb0c766134c 1-2,4-133,148-203,221-271,276-283,285-286
+  s_ec2a5898bf694c::t_02df124bfee6da 284
+  s_ec2a5898bf694c::t_f1df190bd964cf 272-275
+docs/migration.md
+  s_ec2a5898bf694c::t_e5848c4b7cbfc7 91
+  s_ec2a5898bf694c::t_9203fb2b3aa987 141-142
+examples/advanced-consumer/src/main.worker.ts
+  s_ec2a5898bf694c::t_3cf32a824cbdaa 56-57
+  s_ec2a5898bf694c::t_156bc5a4698b22 3
+  s_ec2a5898bf694c::t_dea94f2f6f7c64 67-72
+  s_72b1d3d862207d::t_eef9c52d08310a 73-74
+packages/nestjs-google-pubsub/tests/input-limits.test.ts
+  s_ec2a5898bf694c::t_460ec561dfa5ea 1-16,18-22,31-34,37-85
+  s_ec2a5898bf694c::t_681c5399bdffc5 17
+  s_ec2a5898bf694c::t_f1df190bd964cf 23-30,35-36
+packages/nestjs-google-pubsub/src/telemetry.ts
+  s_ec2a5898bf694c::t_62aff16975e1d8 3,45-47,49-52,61,127-138,197-203,207,222,230-234,236-242,253-254,256
+packages/nestjs-google-pubsub/tests/push-auth.test.ts
+  s_ec2a5898bf694c::t_d840c6d864ab7e 58-60
+  s_ec2a5898bf694c::t_951499a9f7e642 3
+  s_7aabbdb712b073::t_065e49d0412c56 61-62
+packages/nestjs-google-pubsub/src/options.ts
+  s_ec2a5898bf694c::t_912e1d0d9d3ab4 417-420
+  s_ec2a5898bf694c::t_f1df190bd964cf 488-490,555-557
+  s_ec2a5898bf694c::t_90200961b7e9f2 485-487
+  s_ec2a5898bf694c::t_bcec3dab8d5b40 552-554
+  s_ec2a5898bf694c::t_07d7adb5aa8c33 161-179
+  s_ec2a5898bf694c::t_5bb61b5034eb20 427-428
+  s_ec2a5898bf694c::t_53e983d34bae6e 344-359,559
+  s_ec2a5898bf694c::t_e9c3047adbad7f 491,558,560
+packages/nestjs-google-pubsub/src/types.ts
+  s_ec2a5898bf694c::t_eadba1e039dc19 59-66
+tests/support/fake-transport.ts
+  s_ec2a5898bf694c::t_19ebfdab94092f 1-25,30-57,59-60,66-92
+  s_ec2a5898bf694c::t_6670dab4d684fd 27
+  s_ec2a5898bf694c::t_ef63b78d941eee 58
+  s_ec2a5898bf694c::t_3103eeb0915c13 61,65
+  s_ec2a5898bf694c::t_f1df190bd964cf 26,28-29
+  s_ec2a5898bf694c::t_9011007bda1a69 62-64
+packages/nestjs-google-pubsub/src/errors.ts
+  s_ec2a5898bf694c::t_30491cb4b7bdb6 1-21
+packages/nestjs-google-pubsub/tests/handler-deadline.test.ts
+  s_ec2a5898bf694c::t_fffc71dabc3fba 1-145
+packages/cloudevents/src/to-attributes.ts
+  s_ec2a5898bf694c::t_c5964f9e40d5d9 3,15-16,19-21
+packages/nestjs-google-pubsub/src/context.ts
+  s_ec2a5898bf694c::t_176f0a64e8128c 28
+  s_ec2a5898bf694c::t_9b3962afcb5fa0 8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5ffa0098b95b793deb8578573adea246935e4eee",
+  "prompts": {},
+  "sessions": {
+    "s_12312a828785c1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "8cd9b12e-e562-4d9e-ad06-86e2e05b854d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    },
+    "s_72b1d3d862207d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1170a578-16ac-4881-9b75-9ab075e7a8d3",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    },
+    "s_7aabbdb712b073": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "04fcc19e-e71a-4a1d-bcee-7d2c06d80cef",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    },
+    "s_e63fba6b2fb987": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "68e67e42-4b0c-447b-81ae-785264b5f80d",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    },
+    "s_ec2a5898bf694c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0fb6f967-f248-468f-af9d-4ffa48088f5b",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Carlos Cima <camcima@users.noreply.github.com>"
+    }
+  }
+}
