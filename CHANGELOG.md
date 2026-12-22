@@ -2,16 +2,53 @@
 
 ## [0.10.0](https://github.com/camcima/werken/compare/v0.9.1...v0.10.0) (2026-12-22)
 
-### ⚠ BREAKING CHANGES
+Two things: werken can now receive Pub/Sub push requests over HTTP, and failures that used to be
+silent are now visible. Several defaults and startup checks changed with the second one, so read this
+section before upgrading.
 
-* pull handlers now have a deadline (ackDeadline.maxExtensionMs, 10 minutes by
-  default); shutdownDrainTimeoutMs defaults to 8 seconds instead of 30; control characters in ce-id,
-  ce-source or ce-type are invalid; a blank projectId or subscription, an oversized timeout, and "?"
-  or "#" in push.path fail startup; publish() refuses events over Pub/Sub's attribute limits.
+**Upgrade for this one if a handler can hang.** Concurrent deliveries of one event share a single
+attempt, so a handler that never settled captured every redelivery of that event until the process
+restarted. An attempt now has a deadline, after which the message is nacked and its redelivery runs
+afresh.
+
+**Check before you upgrade**
+
+- **Pull handlers have a deadline.** `handlerTimeoutMs` defaults to `ackDeadline.maxExtensionMs`, 10
+  minutes unless you set it. Past it the message is nacked and `ctx.signal` is aborted. A handler that
+  ignores the signal keeps running and can overlap its redelivery.
+- **The shutdown drain is shorter.** `shutdownDrainTimeoutMs` defaults to 8 seconds instead of 30, to
+  finish inside the 10 seconds Cloud Run allows. If your platform allows longer, set it explicitly.
+- **Control characters in `ce-id`, `ce-source` or `ce-type` make an event invalid.** Consumers apply
+  `validation.onInvalidEnvelope` to it, and `publish()` refuses to send it.
+- **More configuration is refused at startup:** a blank `projectId` or `subscription`, and a
+  `shutdownDrainTimeoutMs` too large for a timer, which used to fire at once and nack everything.
+- **`publish()` checks Pub/Sub's attribute limits before sending,** and refuses `data` that has no JSON
+  form, such as `undefined`.
+- **Expect new log lines.** Every dead-letter is logged as a warning. Messages dropped by an `ack` policy
+  are logged at most once per stage per minute.
+
+**Do this when you upgrade**
+
+- Register `WerkenExceptionFilter` on the microservice. Without it, Nest replaces a handler's error with
+  `Internal server error` before werken can log it.
+- Handle the transport's new `disconnect` event by exiting. It means the pull stream ended for good, for
+  example because the subscription was deleted. Until now the worker stayed up and received nothing.
+
+The [quick start](https://github.com/camcima/werken#quick-start) shows both.
+
+**Also**
+
+- [Push delivery](https://github.com/camcima/werken#push-delivery) is opt-in, through `delivery: 'push'`
+  or `WERKEN_DELIVERY=push`. Verifying push tokens in-app needs the new optional peer
+  `google-auth-library` 11.
+- `verifySubscription: true` fails startup when the subscription does not exist.
+- Outcomes gain the value `coalesced`, for a delivery that shared a running attempt. A nacked message's
+  span carries `werken.failure` and an error status.
+- The publisher carries `tracestate` along with `traceparent`.
 
 ### Features
 
-* bound handler time and make failures visible ([#39](https://github.com/camcima/werken/issues/39)) ([2600a60](https://github.com/camcima/werken/commit/2600a606cc51ec4eb02ec5dfb41aec96070e6570)), references [#34](https://github.com/camcima/werken/issues/34) [#35](https://github.com/camcima/werken/issues/35) [#36](https://github.com/camcima/werken/issues/36) [#37](https://github.com/camcima/werken/issues/37)
+* bound handler time and make failures visible ([#39](https://github.com/camcima/werken/issues/39)) ([2600a60](https://github.com/camcima/werken/commit/2600a606cc51ec4eb02ec5dfb41aec96070e6570))
 * **nestjs-google-pubsub:** push delivery mode ([#32](https://github.com/camcima/werken/issues/32)) ([c1c1cf9](https://github.com/camcima/werken/commit/c1c1cf94d3b46bfa56bca019570236e8703b341a))
 
 ## [0.9.1](https://github.com/camcima/werken/compare/v0.9.0...v0.9.1) (2026-12-04)
