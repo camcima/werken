@@ -120,11 +120,11 @@ export function createPushRequestHandler(deps: PushHandlerDeps): PushRequestHand
       try {
         await deps.authenticate(req.headers.authorization);
       } catch (error) {
-        // Any rejection is a 401. Only the fixed reason code is kept: the verifier library embeds
+        // Any rejection is a 401, except a verifier that could not run: it judged nothing. Only the fixed reason code is kept: the verifier library embeds
         // the whole JWT in its error messages, so the message must reach neither log nor client.
         const reason = error instanceof PushAuthError ? error.reason : 'invalid-token';
         logger.warn(`werken: push request rejected: ${reason}`);
-        return reject(401, reason);
+        return reject(reason === 'verifier-unavailable' ? 503 : 401, reason);
       }
       // Verification can take a network round trip to fetch Google's keys. A client that hung up
       // meanwhile leaves a destroyed stream that never emits 'end' or 'error', so reading it would

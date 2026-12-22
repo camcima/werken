@@ -15,10 +15,23 @@ export interface PushTokenVerifier {
 export type PushAuthFailure =
   | 'missing-token'
   | 'invalid-token'
+  | 'verifier-unavailable'
   | 'wrong-issuer'
   | 'wrong-audience'
   | 'email-not-allowed'
   | 'email-unverified';
+
+/**
+ * Thrown by a {@link PushTokenVerifier} that could not judge the token at all, such as when the
+ * signing keys cannot be fetched. The request is then answered 503 rather than 401, so an outage does
+ * not read as an attack. Takes no detail, for the same reason `PushAuthError` keeps none.
+ */
+export class PushVerifierUnavailableError extends Error {
+  constructor() {
+    super('push token verifier unavailable');
+    this.name = 'PushVerifierUnavailableError';
+  }
+}
 
 /**
  * A rejected push request. Carries only a fixed reason code.
@@ -62,8 +75,11 @@ export async function authenticatePush(
   let claims: PushTokenClaims;
   try {
     claims = await config.verifier.verify(match[1], config.audience);
-  } catch {
-    // Any verifier failure collapses to one code and the original error is dropped: its text
+  } catch (error) {
+    if (error instanceof PushVerifierUnavailableError) {
+      throw new PushAuthError('verifier-unavailable');
+    }
+    // Any other verifier failure collapses to one code and the original error is dropped: its text
     // contains the JWT (see PushAuthError).
     throw new PushAuthError('invalid-token');
   }

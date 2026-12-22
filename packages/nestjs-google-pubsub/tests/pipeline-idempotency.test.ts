@@ -208,12 +208,12 @@ describe('store failures', () => {
     };
     const pipeline = pipelineWith({ [TYPE]: vi.fn() }, { idempotencyStore: store, logger });
 
-    for (const id of ['dup\nforged line', 'err\nforged line']) {
+    for (const id of ['dup\u{2028}forged line', 'err\u{2028}forged line']) {
       await pipeline.handle(message({ attributes: { ...message().attributes, 'ce-id': id } }));
     }
 
     expect(lines).toHaveLength(2);
-    for (const line of lines) expect(line).not.toMatch(/\p{Cc}/u);
+    for (const line of lines) expect(line).not.toMatch(/[\p{Cc}\u{2028}]/u);
   });
 
   test('says nothing when the record was written normally', async () => {

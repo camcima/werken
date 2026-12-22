@@ -318,7 +318,7 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
     // Encoded before the attributes are built, because the encoder is what decides the media type
     // those attributes have to declare.
     const { data, datacontenttype } = normaliseEncoded(
-      options.encode?.(request.type, request.data) ?? Buffer.from(JSON.stringify(request.data)),
+      options.encode?.(request.type, request.data) ?? encodeJson(request.data),
     );
 
     const attributes = toPubSubAttributes({
@@ -333,9 +333,11 @@ export function createEventPublisher(options: EventPublisherOptions): EventPubli
       ingestiontime: request.ingestiontime ?? at,
       datacontenttype,
       dataschema: request.dataschema,
-      traceparent: currentTraceparent(),
+      ...currentTraceContext(),
       extensions: request.extensions ?? {},
     });
+
+    assertWithinAttributeLimits(attributes);
 
     return { destination, topic: topicFor(destination.topicName), data, attributes };
   }
@@ -508,19 +510,71 @@ function assertPublishable<T>(request: PublishRequest<T>, configuredSource: stri
   }
 }
 
+// Pub/Sub's documented per-message limits.
+const MAX_ATTRIBUTES = 100;
+const MAX_ATTRIBUTE_NAME_BYTES = 256;
+const MAX_ATTRIBUTE_VALUE_BYTES = 1024;
+
 /**
- * Lifts the W3C traceparent from the ambient OpenTelemetry context, so a consumer's span joins the
+ * Refused before the SDK sees the message. The broker enforces the same limits, but a rejection from
+ * there also fails every message queued behind this one on its ordering key.
+ */
+function assertWithinAttributeLimits(attributes: Record<string, string>): void {
+  const entries = Object.entries(attributes);
+  if (entries.length > MAX_ATTRIBUTES) {
+    throw new Error(
+      `werken: the event needs ${entries.length} attributes; Pub/Sub accepts at most ${MAX_ATTRIBUTES}. ` +
+        'Move some extensions into the payload.',
+    );
+  }
+  for (const [name, value] of entries) {
+    const nameBytes = Buffer.byteLength(name, 'utf8');
+    if (nameBytes > MAX_ATTRIBUTE_NAME_BYTES) {
+      throw new Error(
+        `werken: attribute name ${JSON.stringify(name)} is ${nameBytes} bytes; Pub/Sub accepts at most ` +
+          `${MAX_ATTRIBUTE_NAME_BYTES}.`,
+      );
+    }
+    const valueBytes = Buffer.byteLength(value, 'utf8');
+    if (valueBytes > MAX_ATTRIBUTE_VALUE_BYTES) {
+      throw new Error(
+        `werken: attribute ${name} is ${valueBytes} bytes; Pub/Sub accepts at most ` +
+          `${MAX_ATTRIBUTE_VALUE_BYTES}. Move it into the payload.`,
+      );
+    }
+  }
+}
+
+/** `JSON.stringify` answers undefined for undefined, a function or a symbol, whatever its type says. */
+function encodeJson(data: unknown): Buffer {
+  const json = JSON.stringify(data) as string | undefined;
+  if (json === undefined) {
+    throw new Error(
+      `werken: PublishRequest.data is ${typeof data}, which has no JSON form. Pass null for an event ` +
+        'without a payload.',
+    );
+  }
+  return Buffer.from(json);
+}
+
+/**
+ * Lifts the W3C trace context from the ambient OpenTelemetry context, so a consumer's span joins the
  * producer's trace. Absent OTel, or outside a span, this contributes nothing.
  */
-function currentTraceparent(): string | undefined {
+function currentTraceContext(): { traceparent?: string; tracestate?: string } {
   const api = loadOtelApi();
-  if (api === undefined) return undefined;
+  if (api === undefined) return {};
   try {
     const carrier: Record<string, string> = {};
     api.propagation.inject(api.context.active(), carrier);
-    return carrier['traceparent'];
+    const { traceparent, tracestate } = carrier;
+    // tracestate is optional vendor data, so an oversized one is dropped rather than failing the
+    // publish over something the caller did not write.
+    return tracestate && Buffer.byteLength(tracestate, 'utf8') <= MAX_ATTRIBUTE_VALUE_BYTES
+      ? { traceparent, tracestate }
+      : { traceparent };
   } catch {
-    return undefined;
+    return {};
   }
 }
 

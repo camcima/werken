@@ -1,6 +1,6 @@
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
-import { WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
+import { WerkenExceptionFilter, WerkenPubSubTransport } from '@werken/nestjs-google-pubsub';
 import { WorkerModule, requireDatabaseUrl, requireEnv } from './worker.module.js';
 import { createPgExecutor } from './adapters/outbound/pg-executor.js';
 import { createPgPool } from './adapters/outbound/pg-pool.js';
@@ -53,7 +53,8 @@ async function bootstrap() {
 
     flowControl: { maxOutstandingMessages: 100, maxOutstandingBytes: 50 * 1024 * 1024 },
     ackDeadline: { initialMs: 60_000, maxExtensionMs: 600_000 },
-    shutdownDrainTimeoutMs: 30_000,
+    // Inside the 10 seconds Cloud Run allows after SIGTERM.
+    shutdownDrainTimeoutMs: 8_000,
 
     telemetry: { serviceName: 'shipment-projection' },
   });
@@ -61,6 +62,14 @@ async function bootstrap() {
   const worker = await NestFactory.createMicroservice(WorkerModule.forRoot(pool), {
     strategy: transport,
     bufferLogs: true,
+  });
+
+  // Without this, a handler's error reaches the logs as "Internal server error".
+  worker.useGlobalFilters(new WerkenExceptionFilter());
+
+  // The stream ended for good, and nothing resubscribes: exit so the platform starts a fresh instance.
+  transport.on('disconnect', () => {
+    void worker.close().finally(() => process.exit(1));
   });
 
   // Without this, Nest never calls the transport's close(), so scale-down kills in-flight handlers

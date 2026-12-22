@@ -23,6 +23,17 @@ describe('required attributes', () => {
     expect(() => parseEnvelope({ ...required, [empty]: '' })).toThrow(EnvelopeValidationError);
   });
 
+  // CloudEvents 1.0 bars control characters from strings. In the identity fields they are also a
+  // poison message: PostgreSQL text cannot hold U+0000, so the idempotency lookup would throw and
+  // the message would be nacked as if the database were down, on every redelivery.
+  test.each(['ce-id', 'ce-source', 'ce-type'])('rejects a control character in %s', (key) => {
+    for (const code of [0x00, 0x0a, 0x7f, 0x85]) {
+      expect(() => parseEnvelope({ ...required, [key]: `a${String.fromCharCode(code)}b` })).toThrow(
+        expect.objectContaining({ code: 'invalid-attribute', attribute: key }),
+      );
+    }
+  });
+
   test('names the offending attribute on the error', () => {
     const attributes = { ...required };
     delete (attributes as Record<string, string>)['ce-source'];

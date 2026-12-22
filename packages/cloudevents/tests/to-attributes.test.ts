@@ -31,6 +31,15 @@ describe('toPubSubAttributes', () => {
     expect(attributes).not.toHaveProperty('ce-traceparent');
   });
 
+  test.each(['id', 'source', 'type'] as const)(
+    'rejects a control character in %s, as the parser does',
+    (field) => {
+      expect(() => toPubSubAttributes({ ...base, [field]: 'a\nb' })).toThrow(
+        expect.objectContaining({ code: 'invalid-attribute', attribute: `ce-${field}` }),
+      );
+    },
+  );
+
   // parseEnvelope treats an empty ce-id, ce-source or ce-type as missing, so writing one produced
   // attributes this package's own parser always rejects — a publish that succeeds and then
   // dead-letters at every consumer. Refused with the parser's rule, and its error, instead.

@@ -12,7 +12,11 @@ import type { KnipConfig } from 'knip';
 const config: KnipConfig = {
   workspaces: {
     '.': {
-      entry: ['tests/support/requires.ts', 'tests/support/pubsub-fixtures.ts'],
+      entry: [
+        'tests/support/requires.ts',
+        'tests/support/pubsub-fixtures.ts',
+        'tests/support/fake-transport.ts',
+      ],
       project: ['*.ts', 'tests/**/*.ts'],
       /**
        * Dev copy of an optional peer of @werken/nestjs-google-pubsub. The package loads it lazily
@@ -56,6 +60,7 @@ const config: KnipConfig = {
        */
       paths: {
         '@werken/nestjs-google-pubsub/internal': ['src/internal.ts'],
+        '@werken/test-support/transport': ['../../tests/support/fake-transport.ts'],
         // Shared skip and fixture helpers, aliased the same way in vitest.shared.ts. Without this
         // Knip sees an import it cannot resolve to any installed package and reports it as an
         // unlisted dependency.

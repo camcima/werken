@@ -210,7 +210,7 @@ sequenceDiagram
 - **Wildcard routing** — exact, suffix wildcard and catch-all patterns with deterministic precedence.
   Ambiguous or unsupported patterns fail at startup, never silently.
 - **OpenTelemetry** — one `CONSUMER` span per message continuing the producer's trace, child spans
-  for decode and handler, and eight metrics including event lateness. Optional peer dependency;
+  for decode and handler, and nine metrics including event lateness. Optional peer dependency;
   degrades to a no-op when absent.
 - **Pull or push** — pull over StreamingPull for sustained throughput, or receive Pub/Sub push
   requests over HTTP so Cloud Run can scale to zero. One option or environment variable switches
@@ -304,15 +304,24 @@ pnpm add @opentelemetry/api
 ```ts
 // main.worker.ts — Cloud Run worker pools have no HTTP endpoint,
 // so this is a microservice, not an HTTP app.
+const transport = new WerkenPubSubTransport({
+  projectId: process.env.GCP_PROJECT_ID!,
+  subscription: process.env.PUBSUB_SUBSCRIPTION!,
+  deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
+  idempotency: { consumer: 'shipment-dispatch' },
+  telemetry: { serviceName: 'shipment-dispatch' },
+});
 const app = await NestFactory.createMicroservice(WorkerModule, {
-  strategy: new WerkenPubSubTransport({
-    projectId: process.env.GCP_PROJECT_ID!,
-    subscription: process.env.PUBSUB_SUBSCRIPTION!,
-    deadLetterTopic: process.env.PUBSUB_DEAD_LETTER_TOPIC,
-    idempotency: { consumer: 'shipment-dispatch' },
-    telemetry: { serviceName: 'shipment-dispatch' },
-  }),
+  strategy: transport,
   bufferLogs: true,
+});
+
+// Without this, a handler's error reaches the logs as "Internal server error".
+app.useGlobalFilters(new WerkenExceptionFilter());
+
+// The stream ended for good: exit, so the platform starts a fresh instance.
+transport.on('disconnect', () => {
+  void app.close().finally(() => process.exit(1));
 });
 
 // Without this, Nest never calls the transport's close(), so scale-down kills
@@ -342,7 +351,7 @@ changes is the wire format and the delivery contract.
 | Routing key        | inside the payload                    | `ce-type` attribute         |
 | Readable by        | Nest only                             | any CloudEvents consumer    |
 | Handler throws     | logged, message acked                 | nacked and redelivered      |
-| Error identity     | replaced with `Internal server error` | preserved                   |
+| Error identity     | replaced with `Internal server error` | kept (see below)            |
 | Duplicate patterns | chained, only the first runs          | fails at startup            |
 
 Two of those rows are behaviours of the default abstraction that will silently lose messages in a
@@ -352,7 +361,9 @@ naive transport, and both took real work to defeat:
   obvious way acks a throwing handler and loses the message.
 - **`RpcExceptionsHandler` replaces any non-`RpcException` error** with
   `{ status: 'error', message: 'Internal server error' }` before the transport sees it. That is why
-  `TerminalEventError` extends `RpcException`.
+  `TerminalEventError` extends `RpcException`. For every other error, register
+  `WerkenExceptionFilter`; without it the message is still nacked, but Werken's log line and span can
+  only say `Internal server error`.
 
 **→ [The full comparison, with the source that proves each claim](docs/vs-nestjs-microservices.md)**
 
@@ -392,6 +403,10 @@ by design, and the pipeline logs an error naming the missing topic each time. A 
 `deadLetterTopic` (`""`, or whitespace — what a declared-but-empty env var produces) is refused too,
 as is a missing or blank `idempotency.consumer`.
 
+A message that leaves without being processed is logged as a warning with its stage and reason: every
+dead-letter, and for a policy of `ack` at most one line per stage per minute, with a count of the ones
+held back.
+
 A transport with no `@EventPattern` handler at all also fails startup. That is almost always a
 controller missing from its module's `controllers` array, and left running it would ack and discard
 every message on the subscription under the default `onUnhandledPattern: 'ack'`.
@@ -405,6 +420,47 @@ Two orderings in there are deliberate and worth knowing:
   silently swallowing a message whose handler then failed; recording after the ack risks a crash in
   between. Neither is eliminable — this is at-least-once — which is exactly why handlers must remain
   idempotent regardless.
+
+### Handler errors
+
+Nest replaces an ordinary error with `Internal server error` before any transport sees it.
+`WerkenExceptionFilter` passes the original through, so the `handler failed` line and the span carry
+its message, and the line its stack frames. Register it on the microservice, which in a hybrid app is
+what `connectMicroservice` returns:
+
+```ts
+const worker = app.connectMicroservice({ strategy: transport });
+worker.useGlobalFilters(new WerkenExceptionFilter());
+```
+
+Do not register it on the HTTP application itself, where Nest's own filter is what writes the error
+response. In a test-harness module, put `@UseFilters(WerkenExceptionFilter)` on the controller.
+
+### Handler deadline
+
+An attempt that takes longer than `handlerTimeoutMs` is nacked and `ctx.signal` is aborted. In pull
+mode the default is `ackDeadline.maxExtensionMs` (10 minutes unless set), which is when the client
+library stops extending the lease and Pub/Sub redelivers regardless. Push has its own,
+`push.handlerTimeoutMs`.
+
+The deadline cannot stop your code; only your code can, by passing the signal on:
+
+```ts
+await fetch(url, { signal: ctx.signal });
+```
+
+A handler that ignores it keeps running and may overlap the redelivery. If it finishes, its idempotency
+marker is still recorded.
+
+### When the stream ends
+
+The client library closes the stream for good on an error it will not retry, such as a deleted
+subscription or a revoked permission. The transport then logs an error, reports `disconnected` on its
+`status` and emits `disconnect`. It does not resubscribe and does not exit the process, so handle the
+event as in the [quick start](#quick-start).
+
+Set `verifySubscription: true` to fail startup when the subscription does not exist. It is off by
+default because it needs the `pubsub.subscriptions.get` permission.
 
 ### What a dead-lettered message carries
 
@@ -491,7 +547,11 @@ over it, and any value but `pull` or `push` fails when the transport is construc
 
 ```ts
 import { NestFactory } from '@nestjs/core';
-import { WerkenPubSubTransport, useWerkenPush } from '@werken/nestjs-google-pubsub';
+import {
+  WerkenExceptionFilter,
+  WerkenPubSubTransport,
+  useWerkenPush,
+} from '@werken/nestjs-google-pubsub';
 
 const app = await NestFactory.create(AppModule, { bufferLogs: true });
 
@@ -509,7 +569,8 @@ const transport = new WerkenPubSubTransport({
   },
 });
 
-app.connectMicroservice({ strategy: transport });
+const worker = app.connectMicroservice({ strategy: transport });
+worker.useGlobalFilters(new WerkenExceptionFilter());
 app.enableShutdownHooks();
 
 // Before init and listen. See the warning below.
@@ -538,14 +599,14 @@ yourself; it uses only `node:http` primitives, but it is not tested there.
 | Option                             | Default                             | Purpose                                                     |
 | ---------------------------------- | ----------------------------------- | ----------------------------------------------------------- |
 | `delivery`                         | `WERKEN_DELIVERY`, then `pull`      | `pull` or `push`                                            |
-| `push.path`                        | `/internal/pubsub/push`             | Route to answer on; must start with `/`                     |
+| `push.path`                        | `/internal/pubsub/push`             | Route to answer on; starts with `/`, no `?` or `#`          |
 | `push.auth`                        | none; **required in push mode**     | An `audience`, or `enabled: false`; startup refuses neither |
 | `push.auth.audience`               | none                                | Expected token `aud`; setting it turns verification on      |
 | `push.auth.enabled`                | `true` when `audience` is set       | `false` turns verification off deliberately                 |
 | `push.auth.allowedServiceAccounts` | none; required when auth is enabled | Allowed `email` claims                                      |
 | `push.auth.verifier`               | Google OIDC verifier                | Replaces the token verifier (tests, escape hatch)           |
 | `push.allowedSubscriptions`        | any                                 | Full or short subscription names allowed to push            |
-| `push.handlerTimeoutMs`            | `60000`                             | Per-delivery deadline; past it the request answers 500      |
+| `push.handlerTimeoutMs`            | `60000`                             | Per-attempt deadline; past it the request answers 500       |
 | `push.maxBodyBytes`                | `14 * 1024 * 1024` (14 MiB)         | Largest accepted request body                               |
 
 Invalid push options fail startup. `maxBodyBytes` is 14 MiB rather than 10 MB because a 10 MB message
@@ -586,15 +647,16 @@ instance has no CPU once it has answered.
 | 405    | Method other than POST                                                                            |
 | 413    | Body over `push.maxBodyBytes`                                                                     |
 | 500    | Handler threw, timed out, or a dependency was unavailable                                         |
-| 503    | Starting or draining                                                                              |
+| 503    | Starting or draining, or the token verifier could not run (its signing keys were unreachable)     |
 
 An invalid envelope or undecodable body follows `validation.onInvalidEnvelope` and
 `onDecodeFailure`, as in pull. With the default `dead-letter` policy and a `deadLetterTopic`, the
 message is copied there and answered 204; it gets 400 only if the policy nacks or no topic exists.
 A request that is not a recognisable push format at all is always 400.
 
-A handler that outlives `handlerTimeoutMs` gets a 500 and keeps running. If it finishes, its
-idempotency marker is still recorded, so the redelivery is acked as a duplicate. A client that hangs
+A handler that outlives `push.handlerTimeoutMs` gets a 500, has `ctx.signal` aborted and keeps
+running. If it finishes before the redelivery arrives, its idempotency marker makes that one a
+duplicate; if not, the redelivery runs the handler again alongside it. A client that hangs
 up mid-handler changes nothing: the handler completes and the marker is recorded.
 
 Each delivery logs one `info` line (`messageId`, `ceType`, `subscription`, `deliveryAttempt`,
@@ -771,8 +833,8 @@ interface SqlExecutor {
 }
 ```
 
-`rowCount` is **the number of rows the statement returned**. Both statements the store issues end in
-`RETURNING`, so that is the only thing an adapter ever has to report — for most drivers,
+`rowCount` is **the number of rows the statement returned**. The store issues a `SELECT` and an
+`INSERT … RETURNING`, so that is the only thing an adapter ever has to report — for most drivers,
 `rows.length`.
 
 > **This is the one thing to get right.** The failure is silent, not loud, and it goes both ways:
@@ -1528,9 +1590,10 @@ are hard — they cannot be raised by a quota request:
 | Attribute value size   | 1024 bytes |
 
 These are separate from the 10 MB message data limit. Two things eat into them before your first
-extension: Werken's own envelope spends up to 10 of the 100 attributes — `ce-specversion`, `ce-id`,
+extension: Werken's own envelope spends up to 11 of the 100 attributes — `ce-specversion`, `ce-id`,
 `ce-source`, `ce-type`, `ce-datacontenttype`, `ce-subject`, `ce-time`, `ce-ingestiontime`,
-`ce-dataschema`, `ce-traceparent` — and the `ce-` prefix costs 3 bytes of every 256-byte key.
+`ce-dataschema`, `ce-traceparent`, `ce-tracestate` — and the `ce-` prefix costs 3 bytes of every
+256-byte key. An event over any limit is refused by `publish()` before anything is sent.
 
 **When structured metadata does not fit, move it into the payload.** Provenance records, quality
 scores and completeness metrics are the usual culprits: they are objects, and `extensions` is
@@ -1571,6 +1634,11 @@ message.**
 | `werken.event.lateness`         | histogram       | `route`                 |
 | `werken.event.lateness.skipped` | counter         | `route`, `reason`       |
 | `werken.push.rejected`          | counter         | `status`, `reason`      |
+
+`outcome` is `ack`, `nack`, `dead-letter`, `skipped_duplicate`, or `coalesced` for a delivery that
+arrived while the same event was already being handled and shared its result. The span carries the same
+value as `werken.outcome`; a nack also sets `werken.failure` to its cause (`handler-failed`,
+`timed-out`, …) and marks the span as an error.
 
 In push mode, `received`, `outcome`, `handler.duration`, `decode.failures`, `inflight`,
 `event.lateness` and `push.rejected` also carry `delivery="push"`. Pull series have no `delivery`
@@ -1618,6 +1686,10 @@ semver. The test harness is at `@werken/nestjs-google-pubsub/testing`.
 | `CloudEventContext`, `IncomingMessage`                             | `PublishRequest`, `PublishOptions` | `DeadLetterPublisher`                  | `IdempotencyStore`, `IdempotencyKey`                                     |
 | `EventHandler`, `Outcome`, `RejectionPolicy`                       | `EncodedPayload`                   | `DeadLetterRequest`, `DeadLetterStage` | `SqlExecutor`, `SqlIdempotencyStoreOptions`                              |
 | `ValidationOptions`, `FlowControlOptions`, `SchemaRegistryOptions` | `PartialPublishError`              | `DEAD_LETTER_ATTRIBUTES`               | `idempotencyKeyToString`, `pruneExpiredSql`, `DEFAULT_IDEMPOTENCY_TABLE` |
+
+Also for consuming: `WerkenExceptionFilter`, `useWerkenPush`, and for a custom
+`push.auth.verifier`, `PushVerifierUnavailableError`: throw it when the verifier could not judge the
+token, and the request gets a 503 instead of a 401.
 
 Plus the errors worth catching by type — `SchemaDecodeError`, `WriterSchemaUnavailableError`,
 `ResourcePrefixError`,

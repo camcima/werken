@@ -56,6 +56,14 @@ export interface CloudEventContext {
   readonly messageId: string;
   readonly subscription: string;
 
+  /**
+   * Aborted when this attempt passes the handler deadline (`handlerTimeoutMs`, or
+   * `push.handlerTimeoutMs`). The message has been nacked by then and may already be running again,
+   * so pass this to your I/O to stop work whose result no longer decides anything. The transport
+   * always sets it; optional so a context built by hand in a test need not.
+   */
+  readonly signal?: AbortSignal;
+
   /** Escape hatch. Using it couples the handler to Pub/Sub — prefer extending this context. */
   readonly raw: IncomingMessage;
 }

@@ -88,7 +88,7 @@ same entity.
 `app.enableShutdownHooks()` is not optional. Without it Nest never calls the transport's `close()`,
 so a scale-down kills in-flight handlers mid-write and every interrupted message is reprocessed
 from scratch. With it, Werken stops taking new work, waits out the in-flight handlers up to
-`shutdownDrainTimeoutMs`, and nacks anything still running so it is redelivered promptly rather
+`shutdownDrainTimeoutMs` (8 seconds by default, to fit Cloud Run's 10), and nacks anything still running so it is redelivered promptly rather
 than waiting for the ack deadline to lapse.
 
 ## 6. Idempotency
@@ -138,6 +138,8 @@ so schema resolution can be tested end to end without a GCP project.
 
 - [ ] `createMicroservice`, not `createApplication`
 - [ ] `app.enableShutdownHooks()`
+- [ ] `app.useGlobalFilters(new WerkenExceptionFilter())`, so errors keep their message
+- [ ] `transport.on('disconnect', …)` exits the process
 - [ ] `@EventPattern` keyed on `ce-type`
 - [ ] Every "will never succeed" path throws `TerminalEventError`
 - [ ] `catch` blocks that used to swallow-and-ack reviewed
